@@ -3,6 +3,7 @@
 ## Unreleased
 - The addon works only for members of the Saint Javelin guild. Everyone else sees a single "join the guild" button that whispers Korwin Dru; data exchange, chat history and reminders are off for them.
 - Events: officers get an "Оголошення" button that posts the event name, date and time in guild chat.
+- Fixed the "Couldn't find inherited node: MapCanvasPinTemplate" warnings at load: the map pin template no longer inherits from a template of the map code, which loads later.
 
 ## 0.6.3
 - Roster: new SJ column showing who has the addon (bright: online with it now, dim: had it before), with the addon version in the tooltip.

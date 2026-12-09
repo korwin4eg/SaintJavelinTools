@@ -1,5 +1,7 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
-	<Frame name="SaintJavelinToolsMapPinTemplate" mixin="SaintJavelinToolsMapPinMixin" inherits="MapCanvasPinTemplate" virtual="true">
+	<!-- Not inheriting MapCanvasPinTemplate: it lives in Blizzard_MapCanvas, which loads after
+	     this addon. The base pin methods are mixed in by Map.lua once the map code is loaded. -->
+	<Frame name="SaintJavelinToolsMapPinTemplate" mixin="SaintJavelinToolsMapPinMixin" virtual="true">
 		<Size x="14" y="14"/>
 		<Layers>
 			<Layer level="ARTWORK">
@@ -8,6 +10,8 @@
 		</Layers>
 		<Scripts>
 			<OnLoad method="OnLoad"/>
+			<OnEnter method="OnMouseEnter"/>
+			<OnLeave method="OnMouseLeave"/>
 		</Scripts>
 	</Frame>
 </Ui>
