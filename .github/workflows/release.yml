@@ -69,6 +69,10 @@ jobs:
           v="${{ steps.version.outputs.version }}"
           export GITHUB_EVENT_NAME=push GITHUB_REF="refs/tags/$v" GITHUB_REF_NAME="$v" GITHUB_REF_TYPE=tag
           curl -sSfL https://raw.githubusercontent.com/BigWigsMods/packager/v2.7.0/release.sh -o "$RUNNER_TEMP/release.sh"
+          # CurseForge display name like the first upload: "Saint Javelin Tools 0.6.4"
+          # (the packager's own label templates turn spaces into underscores)
+          sed -i "s|^\(\s*\)archive_label=\"\$( filename_filter \"\$label_template\" )\"|\1archive_label=\"Saint Javelin Tools $v\"|" "$RUNNER_TEMP/release.sh"
+          grep -q "archive_label=\"Saint Javelin Tools $v\"" "$RUNNER_TEMP/release.sh" || { echo "Could not set the file name"; exit 1; }
           set -o pipefail
           bash "$RUNNER_TEMP/release.sh" 2>&1 | tee "$RUNNER_TEMP/packager.log"
 
