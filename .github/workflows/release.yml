@@ -1,13 +1,20 @@
 name: Release
 
-# A new version is published when a tag such as 0.6.3 is pushed.
+# A release happens when main gets a version that has no tag yet: the version is the first
+# "## x.y.z" heading in CHANGELOG.md. The workflow tags the commit itself and uploads the
+# package to CurseForge and GitHub Releases. Pushing a tag by hand works too.
 on:
   push:
-    tags:
-      - "*"
+    branches: [main]
+    tags: ["*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -23,6 +30,32 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Tag a new version
+        id: version
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version=$(grep -m1 -E '^## [0-9]+(\.[0-9]+)*' CHANGELOG.md | sed -E 's/^## ([0-9.]+).*/\1/')
+          if [ -z "$version" ]; then
+            echo "No version heading in CHANGELOG.md"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "Version $version is already released"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$version" -m "Saint Javelin Tools $version"
+          git push origin "$version"
+          echo "Tagged $version"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
       # v2.7.0 or newer: older packager versions file Interface 16001 under retail
       - name: Package and upload
+        if: steps.version.outputs.release == 'true'
         uses: BigWigsMods/packager@v2.7.0

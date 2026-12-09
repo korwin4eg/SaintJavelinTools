@@ -15,13 +15,10 @@ Through the CurseForge app (game version WoW Forever), or unpack the release zip
 `World of Warcraft\_forever_\Interface\AddOns`.
 
 ## Releasing a new version
-1. Update `CHANGELOG.md`.
-2. Create and push a tag with the version number, for example:
-   ```
-   git tag 0.6.3
-   git push origin 0.6.3
-   ```
-3. GitHub Actions packages the addon and uploads it to CurseForge and GitHub Releases.
+1. Add a heading with the new version at the top of `CHANGELOG.md`, for example `## 0.6.4`, with the changes under it.
+2. Push to `main`.
+3. GitHub Actions sees a version without a tag, tags the commit, packages the addon and uploads it
+   to CurseForge and GitHub Releases. Pushes that keep the same version do not release anything.
 
 Requires the repository secret `CF_API_KEY` (a CurseForge API token) and
 `## X-Curse-Project-ID` in `SaintJavelinTools.toc`.
