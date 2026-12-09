@@ -61,8 +61,15 @@ jobs:
           echo "release=true" >> "$GITHUB_OUTPUT"
 
       # v2.7.0 or newer: older packager versions file Interface 16001 under retail
+      # the packager skips branch pushes whose commit has a tag (it waits for the tag's own
+      # run), and a tag pushed from a workflow starts no new run: present this run as the tag's
       - name: Package and upload
         if: steps.version.outputs.release == 'true'
+        env:
+          GITHUB_EVENT_NAME: push
+          GITHUB_REF: refs/tags/${{ steps.version.outputs.version }}
+          GITHUB_REF_NAME: ${{ steps.version.outputs.version }}
+          GITHUB_REF_TYPE: tag
         run: |
           curl -sSfL https://raw.githubusercontent.com/BigWigsMods/packager/v2.7.0/release.sh -o "$RUNNER_TEMP/release.sh"
           set -o pipefail
