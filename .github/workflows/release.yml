@@ -65,12 +65,9 @@ jobs:
       # run), and a tag pushed from a workflow starts no new run: present this run as the tag's
       - name: Package and upload
         if: steps.version.outputs.release == 'true'
-        env:
-          GITHUB_EVENT_NAME: push
-          GITHUB_REF: refs/tags/${{ steps.version.outputs.version }}
-          GITHUB_REF_NAME: ${{ steps.version.outputs.version }}
-          GITHUB_REF_TYPE: tag
         run: |
+          v="${{ steps.version.outputs.version }}"
+          export GITHUB_EVENT_NAME=push GITHUB_REF="refs/tags/$v" GITHUB_REF_NAME="$v" GITHUB_REF_TYPE=tag
           curl -sSfL https://raw.githubusercontent.com/BigWigsMods/packager/v2.7.0/release.sh -o "$RUNNER_TEMP/release.sh"
           set -o pipefail
           bash "$RUNNER_TEMP/release.sh" 2>&1 | tee "$RUNNER_TEMP/packager.log"
