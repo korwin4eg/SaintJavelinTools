@@ -1,6 +1,6 @@
 # Saint Javelin Tools
 
-## Unreleased
+## 0.6.4
 - The addon works only for members of the Saint Javelin guild. Everyone else sees a single "join the guild" button that whispers Korwin Dru; data exchange, chat history and reminders are off for them.
 - Events: officers get an "Оголошення" button that posts the event name, date and time in guild chat.
 - Events: an "Inv" button at the right edge of every signup in the role columns invites that player to the group; tentative, bench and declined signups get "Запросити в групу" in their right-click menu. A full party turns into a raid first when you lead it; offline players and players already in your group cannot be invited.
