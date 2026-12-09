@@ -1,0 +1,28 @@
+## Interface: 16001
+## Title: |cff4da6ffSaint Javelin|r Tools
+## Notes: Вікно гільдії: склад, гільд-чат, події з записом у рейди, рецепти гільдії.
+## Author: Saint Javelin
+## X-Curse-Project-ID: 1863537
+## Version: @project-version@
+## SavedVariables: SaintJavelinToolsDB
+## IconTexture: Interface\AddOns\SaintJavelinTools\Textures\Emblem
+## AddonCompartmentFunc: SaintJavelinTools_Toggle
+## AddonCompartmentFuncOnEnter: SaintJavelinTools_OnCompartmentEnter
+## AddonCompartmentFuncOnLeave: SaintJavelinTools_OnCompartmentLeave
+
+Core.lua
+Style.lua
+Emblem.lua
+MainFrame.lua
+Comm.lua
+Roster.lua
+Chat.lua
+EventsData.lua
+EventsCalendar.lua
+Events.lua
+Map.lua
+MapPins.xml
+RecipesData.lua
+Recipes.lua
+Settings.lua
+MinimapButton.lua

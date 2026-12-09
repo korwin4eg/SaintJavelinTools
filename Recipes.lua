@@ -1,0 +1,1044 @@
+local _, ns = ...
+
+local R = ns.RecipesData
+local UI = {}
+ns.RecipesUI = UI
+
+local page
+local sel = { key = nil, prof = nil, qty = 1 }
+local LEFT_W = 360
+local MAX_REAG = 10
+local SRC_LABEL = { s = "скан", f = "FojjiCore", m = "вручну" }
+local DOT_ON = "|TInterface\\FriendsFrame\\StatusIcon-Online:12:12|t"
+local DOT_OFF = "|TInterface\\FriendsFrame\\StatusIcon-Offline:12:12|t"
+
+-- ---------------------------------------------------------------------------
+-- a link to copy (addons can't open a browser)
+-- ---------------------------------------------------------------------------
+
+local urlBox
+function UI.ShowURL(url, what)
+    if not url then return end
+    if not urlBox then
+        local f = ns.UI.Window("SaintJavelinToolsURLFrame", UIParent, 460, 120, { strata = "DIALOG" })
+        f:SetPoint("CENTER", 0, 160)
+        f.label = f.TitleText
+        f.edit = ns.UI.Edit(f.Inset)
+        f.edit:SetHeight(24)
+        f.edit:SetPoint("TOPLEFT", 4, -6)
+        f.edit:SetPoint("RIGHT", f.Inset, "RIGHT", -4, 0)
+        f.edit:SetScript("OnEscapePressed", function() f:Hide() end)
+        f.edit:SetScript("OnEnterPressed", function() f:Hide() end)
+        f.edit:SetScript("OnTextChanged", function(self, userInput)
+            if userInput and f.url then self:SetText(f.url) self:HighlightText() end
+        end)
+        f.edit:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+        f.hint = f.Inset:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        f.hint:SetPoint("TOPLEFT", f.edit, "BOTTOMLEFT", 2, -6)
+        f.hint:SetText("Ctrl+C — скопіювати, потім встав у браузер")
+        urlBox = f
+    end
+    urlBox.url = url
+    urlBox:SetTitle("Wowhead: " .. (what or ""))
+    urlBox.edit:SetText(url)
+    urlBox:Show()
+    urlBox.edit:SetFocus()
+    urlBox.edit:HighlightText()
+end
+
+local function member(name)
+    return ns.EventsData and ns.EventsData.Member(name)
+end
+
+local function lower(s) return (s or ""):lower() end
+
+-- ---------------------------------------------------------------------------
+-- left: search and list
+-- ---------------------------------------------------------------------------
+
+local function recipeRowClick(row)
+    sel.key = row.data.key
+    sel.qty = 1
+    UI.RefreshList()
+    UI.RefreshDetails()
+end
+
+local function initRecipeRow(row, d)
+    if not row.built then
+        row.built = true
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.1)
+        row.sel = row:CreateTexture(nil, "BORDER")
+        row.sel:SetAllPoints()
+        row.sel:SetColorTexture(0.3, 0.65, 1, 0.3)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(20, 20)
+        row.icon:SetPoint("LEFT", 3, 0)
+        row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        row.count = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.count:SetPoint("RIGHT", -4, 0)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row:SetScript("OnClick", recipeRowClick)
+    end
+    row.data = d
+    row.icon:SetTexture(R.RecipeIcon(d.key))
+    row.icon:SetDesaturated(d.total == 0)
+    local name = d.total == 0 and ("|cff8c8c8c" .. d.name .. "|r") or d.name
+    if d.tag then name = name .. "  |cff8c8c8c" .. d.tag .. "|r" end
+    row.name:SetText(name)
+    if d.total == 0 then
+        row.count:SetText("|cff8c8c8cніхто|r")
+    else
+        row.count:SetText(d.online > 0 and ("|cff20ff20" .. d.online .. "|r / " .. d.total) or ("|cff8c8c8c0|r / " .. d.total))
+    end
+    row.sel:SetShown(d.key == sel.key)
+end
+
+-- categories, as tabs: BiS (with a class/spec choice), enchants, potions, flasks
+local CATS = {
+    { key = "bis", label = "BiS" },
+    { key = "ench", label = "Енчанти" },
+    { key = "potion", label = "Зілля" },
+    { key = "flask", label = "Фласки" },
+}
+sel.cat, sel.bisSpec = "bis", "*"
+local function currentSection()
+    return sel.cat == "bis" and ("bis:" .. sel.bisSpec) or sel.cat
+end
+
+local function className(class)
+    return (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]) or class
+end
+
+local function bisLabel()
+    if sel.bisSpec == "*" then return "Усі класи" end
+    local sp = R.BIS_SPEC_NAME[sel.bisSpec]
+    if not sp then return sel.bisSpec end
+    return ("%s %s"):format(sp.name, ns.ColorName(className(sp.class), sp.class))
+end
+
+local function specMenu(btn)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    MenuUtil.CreateContextMenu(btn, function(_, root)
+        local function radio(parent, key, text)
+            parent:CreateRadio(text, function() return sel.bisSpec == key end, function()
+                sel.bisSpec = key
+                UI.RefreshList()
+            end)
+        end
+        radio(root, "*", "Усі класи")
+        root:CreateDivider()
+        for _, c in ipairs(R.BIS_SPECS) do
+            local sub = root:CreateButton(ns.ColorName(className(c.class), c.class))
+            for _, sp in ipairs(c.specs) do radio(sub, sp[1], sp[2]) end
+        end
+    end)
+end
+
+local function selectCat(key)
+    sel.cat = key
+    UI.RefreshList()
+end
+
+local function buildLeft(p)
+    local left = CreateFrame("Frame", nil, p)
+    left:SetPoint("TOPLEFT")
+    left:SetPoint("BOTTOMLEFT")
+    left:SetWidth(LEFT_W)
+
+    page.cats = {}
+    local tw = math.floor((LEFT_W - 6 - 3 * 4) / #CATS)
+    for i, c in ipairs(CATS) do
+        local t = ns.UI.Button(left)
+        t:SetSize(tw, 24)
+        t:SetPoint("TOPLEFT", (i - 1) * (tw + 4), -2)
+        t:SetText(c.label)
+        t.key = c.key
+        t:SetScript("OnClick", function(self) selectCat(self.key) end)
+        page.cats[i] = t
+    end
+
+    local okS, search = true, ns.UI.Search(left)
+    if not okS then
+        search = ns.UI.Edit(left)
+        search:SetAutoFocus(false)
+    end
+    search:SetSize(160, 20)
+    search:SetPoint("TOPLEFT", 6, -34)
+    if search.Instructions then search.Instructions:SetText("Пошук рецепта…") end
+    search:HookScript("OnTextChanged", function() UI.RefreshList() end)
+    page.search = search
+
+    local prof = ns.UI.Button(left)
+    prof:SetSize(184, 22)
+    prof:SetPoint("LEFT", search, "RIGHT", 8, 0)
+    prof:SetScript("OnClick", specMenu)
+    page.profBtn = prof
+
+    local add = ns.UI.Button(left)
+    add:SetSize(150, 22)
+    add:SetPoint("TOPLEFT", search, "BOTTOMLEFT", -6, -6)
+    add:SetText("+ Додати вручну")
+    add:SetScript("OnClick", function() UI.OpenAddDialog() end)
+    page.addBtn = add
+
+    local total = left:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    total:SetPoint("TOPRIGHT", left, "TOPRIGHT", -4, -66)
+    page.total = total
+
+    local hdr = left:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hdr:SetPoint("TOPRIGHT", left, "TOPRIGHT", -20, -80)
+    hdr:SetText("онлайн / усього")
+
+    local box = CreateFrame("Frame", nil, left, "WowScrollBoxList")
+    box:SetPoint("TOPLEFT", 0, -92)
+    box:SetPoint("BOTTOMRIGHT", -14, 52)
+    local bar = CreateFrame("EventFrame", nil, left, "MinimalScrollBar")
+    bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 4, 0)
+    bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 4, 0)
+    local view = CreateScrollBoxListLinearView()
+    view:SetElementExtent(24)
+    view:SetElementInitializer("Button", initRecipeRow)
+    ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
+    page.list = box
+
+    local empty = left:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    empty:SetPoint("TOP", box, "TOP", 0, -30)
+    empty:SetWidth(LEFT_W - 30)
+    page.empty = empty
+
+    -- my professions and where the data comes from
+    local foot = left:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    foot:SetPoint("BOTTOMLEFT", 4, 4)
+    foot:SetPoint("BOTTOMRIGHT", -4, 4)
+    foot:SetHeight(44)
+    foot:SetJustifyH("LEFT")
+    foot:SetJustifyV("BOTTOM")
+    page.foot = foot
+    return left
+end
+
+function UI.RefreshList()
+    if not page then return end
+    local index = R.Index()
+    local q = lower(page.search:GetText())
+    local list = {}
+    local raw = page.search:GetText() or ""
+    local function matches(name)
+        return q == "" or lower(name):find(q, 1, true) or name:find(raw, 1, true)
+    end
+    local function counts(r)
+        local seen, online, total = {}, 0, 0
+        for _, e in ipairs(r and r.crafters or {}) do
+            if not seen[e.name] then
+                seen[e.name] = true
+                total = total + 1
+                local m = member(e.name)
+                if m and m.online then online = online + 1 end
+            end
+        end
+        return online, total
+    end
+
+    local section = currentSection()
+    local bis = section:match("^bis:(.+)$")
+    if bis then
+        -- crafted items of BiS lists: the ones guild members can make first, then the rest in grey
+        for _, b in ipairs(R.BisRecipes(bis)) do
+            local name = R.RecipeName(b.key)
+            if matches(name) then
+                local online, total = counts(index[b.key])
+                local tag = (R.SLOT_NAME[b.slot] or b.slot) .. (b.rank > 1 and (" #" .. b.rank) or " BiS")
+                if bis == "*" then
+                    local n = 0
+                    for _ in pairs(b.specs) do n = n + 1 end
+                    tag = (R.SLOT_NAME[b.slot] or b.slot) .. ", спеків: " .. n
+                end
+                list[#list + 1] = { key = b.key, name = name, online = online, total = total, tag = tag,
+                    slotOrder = R.SLOT_ORDER[b.slot] or 99, rank = b.rank }
+            end
+        end
+        table.sort(list, function(a, b)
+            if (a.total > 0) ~= (b.total > 0) then return a.total > 0 end
+            if a.slotOrder ~= b.slotOrder then return a.slotOrder < b.slotOrder end
+            if a.rank ~= b.rank then return a.rank < b.rank end
+            return a.name < b.name
+        end)
+    else
+        for key, r in pairs(index) do
+            if R.Kind(key, r) == section then
+                local name = R.RecipeName(key)
+                if matches(name) then
+                    local online, total = counts(r)
+                    list[#list + 1] = { key = key, name = name, online = online, total = total }
+                end
+            end
+        end
+        table.sort(list, function(a, b) return a.name < b.name end)
+    end
+
+    -- tabs and the BiS class/spec choice
+    for _, t in ipairs(page.cats) do
+        if t.key == sel.cat then t:LockHighlight() else t:UnlockHighlight() end
+    end
+    page.profBtn:SetText(bisLabel())
+    page.profBtn:SetShown(bis ~= nil)
+    page.profBtn:SetEnabled(R.BisAvailable())
+    page.total:SetText(("Рецептів: %d"):format(#list))
+    if #list == 0 then
+        if bis then
+            page.empty:SetText(R.BisAvailable() and "У цих BiS-списках нема предметів, які крафтяться." or
+                "BiS-списки беруться з FojjiCore: BiS — він не встановлений чи вимкнений.")
+        elseif raw ~= "" then
+            page.empty:SetText("Нічого не знайдено.")
+        else
+            page.empty:SetText("Тут поки нічого: ніхто з гільдії цього не вміє.")
+        end
+    else
+        page.empty:SetText("")
+    end
+    page.list:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants and ScrollBoxConstants.RetainScrollPosition)
+
+    -- footer
+    local lines = {}
+    local mine = R.Mine()
+    if #mine > 0 then
+        local parts = {}
+        for _, e in ipairs(mine) do
+            local p = R.PROF[e.prof]
+            parts[#parts + 1] = ("%s %d/%d"):format(p and p.name or "?", e.skill or 0, e.max or 0)
+        end
+        lines[1] = "Мої професії в базі: " .. table.concat(parts, ", ")
+    else
+        lines[1] = "Відкрий вікно своєї професії, щоб додати свої рецепти."
+    end
+    if R.FojjiAvailable() then
+        lines[2] = ("|cff8c8c8cFojjiCore: імпортовано %d профес. гільдійців%s|r"):format(R.fojjiCount or 0,
+            R.FojjiDataAvailable() and ", склад рецептів — з його бази" or "")
+    end
+    page.foot:SetText(table.concat(lines, "\n"))
+end
+
+-- ---------------------------------------------------------------------------
+-- right: one recipe
+-- ---------------------------------------------------------------------------
+
+local function crafterClick(row, button)
+    local e = row.entry
+    if not e then return end
+    if button == "RightButton" and MenuUtil and MenuUtil.CreateContextMenu then
+        MenuUtil.CreateContextMenu(row, function(_, root)
+            local m = member(e.name)
+            root:CreateTitle(ns.ColorName(e.name, m and m.class))
+            root:CreateButton("Шепнути", function() ns.Whisper(e.name) end)
+            if e.src == "m" and R.CanEditManual() then
+                root:CreateButton("|cffff6060Прибрати цей рецепт (вручну)|r", function()
+                    R.SetManual(e.name, e.prof, sel.key, false)
+                end)
+            end
+        end)
+    else
+        ns.Whisper(e.name)
+    end
+end
+
+local function initCrafterRow(row, e)
+    if not row.built then
+        row.built = true
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.1)
+        row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.text:SetPoint("LEFT", 4, 0)
+        row.src = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        row.src:SetPoint("RIGHT", -4, 0)
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        row:SetScript("OnClick", crafterClick)
+        row:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("ЛКМ — шепнути", 1, 1, 1)
+            if self.entry and self.entry.src == "m" and R.CanEditManual() then
+                GameTooltip:AddLine("ПКМ — прибрати рецепт", 0.6, 0.6, 0.6)
+            end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
+    end
+    row.entry = e
+    local m = member(e.name)
+    local skill = (e.skill and e.skill > 0) and (" |cff8c8c8c" .. e.skill .. (e.max and e.max > 0 and ("/" .. e.max) or "") .. "|r") or ""
+    row.text:SetText(((m and m.online) and DOT_ON or DOT_OFF) .. " " .. ns.ColorName(e.name, m and m.class) .. skill)
+    local src = SRC_LABEL[e.src] or ""
+    if e.src == "m" and e.by and e.by ~= "" then src = src .. ", " .. ns.Short(e.by) end
+    row.src:SetText(src)
+end
+
+local function reagentButton(parent, i)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetHeight(20)
+    b:SetPoint("TOPLEFT", parent.reagAnchor, "BOTTOMLEFT", 0, -4 - (i - 1) * 21)
+    b:SetPoint("RIGHT", parent, "RIGHT", -10, 0)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.1)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(18, 18)
+    b.icon:SetPoint("LEFT", 2, 0)
+    b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    b.have = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.have:SetPoint("RIGHT", -4, 0)
+    b.name = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.name:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+    b.name:SetPoint("RIGHT", b.have, "LEFT", -6, 0)
+    b.name:SetJustifyH("LEFT")
+    b.name:SetWordWrap(false)
+    b:SetScript("OnEnter", function(self)
+        if not self.itemID then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        pcall(GameTooltip.SetItemByID, GameTooltip, self.itemID)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("ЛКМ — знайти на аукціоні", 0.5, 0.5, 0.5)
+        GameTooltip:AddLine("ПКМ — посилання на Wowhead", 0.5, 0.5, 0.5)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            UI.ShowURL(R.WowheadItemURL(self.itemID), self.itemID and R.ItemName(self.itemID) or "")
+            return
+        end
+        local name = self.itemID and R.ItemName(self.itemID)
+        if not name then return end
+        local ok, why = R.SearchAuction({ name })
+        if not ok then ns.Print(why or "не вдалося почати пошук на аукціоні") end
+    end)
+    return b
+end
+
+local function setQty(q)
+    q = math.max(1, math.min(999, math.floor(tonumber(q) or 1)))
+    sel.qty = q
+    UI.RefreshDetails()
+end
+
+local function buildRight(p)
+    local r = CreateFrame("Frame", nil, p)
+    r:SetPoint("TOPLEFT", LEFT_W + 12, 0)
+    r:SetPoint("BOTTOMRIGHT")
+    local bg = r:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.2)
+    page.right = r
+
+    r.empty = r:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    r.empty:SetPoint("CENTER")
+    r.empty:SetWidth(380)
+    r.empty:SetText("Обери рецепт ліворуч, щоб побачити, хто його вміє і що потрібно для крафту.")
+
+    local b = CreateFrame("Frame", nil, r)
+    b:SetAllPoints()
+    r.body = b
+
+    -- the made thing, with its tooltip
+    b.iconBtn = CreateFrame("Button", nil, b)
+    b.iconBtn:SetSize(40, 40)
+    b.iconBtn:SetPoint("TOPLEFT", 8, -8)
+    b.icon = b.iconBtn:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    b.iconBtn:SetScript("OnEnter", function(self)
+        local c = sel.key and R.Catalog(sel.key)
+        local kind, id = (sel.key or ""):match("^([si])(%d+)$")
+        local item = (c and c.item ~= 0 and c.item) or (kind == "i" and tonumber(id)) or nil
+        local spell = (c and c.spell ~= 0 and c.spell) or (kind == "s" and tonumber(id)) or nil
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if item then pcall(GameTooltip.SetItemByID, GameTooltip, item)
+        elseif spell then pcall(GameTooltip.SetSpellByID, GameTooltip, spell) end
+        GameTooltip:Show()
+    end)
+    b.iconBtn:SetScript("OnLeave", GameTooltip_Hide)
+
+    b.wowhead = ns.UI.Button(b)
+    b.wowhead:SetSize(90, 22)
+    b.wowhead:SetPoint("TOPRIGHT", -10, -10)
+    b.wowhead:SetText("Wowhead")
+    b.wowhead:SetScript("OnClick", function()
+        if sel.key then UI.ShowURL(R.WowheadURL(sel.key), R.RecipeName(sel.key)) end
+    end)
+    b.wowhead:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Посилання на цей рецепт у базі Wowhead для Forever", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    b.wowhead:SetScript("OnLeave", GameTooltip_Hide)
+
+    b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    b.title:SetPoint("TOPLEFT", b.iconBtn, "TOPRIGHT", 8, -2)
+    b.title:SetPoint("RIGHT", b.wowhead, "LEFT", -8, 0)
+    b.title:SetJustifyH("LEFT")
+    b.title:SetWordWrap(false)
+    b.sub = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.sub:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -4)
+
+    -- how many to make
+    local ql = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    ql:SetPoint("TOPLEFT", 10, -62)
+    ql:SetText("Скільки зробити:")
+    local minus = ns.UI.Button(b)
+    minus:SetSize(22, 20)
+    minus:SetPoint("LEFT", ql, "RIGHT", 8, 0)
+    minus:SetText("-")
+    minus:SetScript("OnClick", function() setQty(sel.qty - 1) end)
+    b.qty = ns.UI.Edit(b)
+    b.qty:SetAutoFocus(false)
+    b.qty:SetSize(40, 20)
+    b.qty:SetPoint("LEFT", minus, "RIGHT", 8, 0)
+    b.qty:SetNumeric(true)
+    b.qty:SetMaxLetters(3)
+    b.qty:SetJustifyH("CENTER")
+    b.qty:SetScript("OnEnterPressed", function(self) self:ClearFocus() setQty(self:GetText()) end)
+    b.qty:SetScript("OnEditFocusLost", function(self) setQty(self:GetText()) end)
+    b.qty:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    local plus = ns.UI.Button(b)
+    plus:SetSize(22, 20)
+    plus:SetPoint("LEFT", b.qty, "RIGHT", 4, 0)
+    plus:SetText("+")
+    plus:SetScript("OnClick", function() setQty(sel.qty + 1) end)
+
+    -- reagents
+    b.reagAnchor = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    b.reagAnchor:SetPoint("TOPLEFT", 10, -92)
+    b.reagAnchor:SetText("Потрібно для крафту:")
+    b.reags = {}
+    for i = 1, MAX_REAG do
+        b.reags[i] = reagentButton(b, i)
+        b.reags[i]:Hide()
+    end
+    b.reagNote = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    b.reagNote:SetPoint("TOPLEFT", b.reagAnchor, "BOTTOMLEFT", 4, -6)
+
+    b.ahBtn = ns.UI.Button(b)
+    b.ahBtn:SetSize(290, 22)
+    b.ahBtn:SetText("Шукати на аукціоні те, чого бракує")
+    b.ahBtn:SetScript("OnClick", function() UI.SearchMissing() end)
+    -- the tooltip shows even while the button is disabled
+    if b.ahBtn.SetMotionScriptsWhileDisabled then b.ahBtn:SetMotionScriptsWhileDisabled(true) end
+    b.ahBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Шукає на аукціоні все, чого не вистачає на обрану кількість")
+        if R.AuctionOpen() then
+            GameTooltip:AddLine("Аукціон відкритий — можна шукати", 0.25, 1, 0.25)
+        else
+            GameTooltip:AddLine("Працює лише при відкритому аукціоні", 1, 0.4, 0.4)
+        end
+        if Auctionator then
+            GameTooltip:AddLine("Є Auctionator: створює в ньому список покупок з кількостями й шукає все одразу.", 1, 1, 1, true)
+        else
+            GameTooltip:AddLine("Без Auctionator: по одному предмету на кожен клік, через пошук гри. " ..
+                "З Auctionator було б усе одразу, одним списком.", 1, 1, 1, true)
+        end
+        GameTooltip:AddLine("Клік по окремому інгредієнту шукає тільки його.", 0.6, 0.6, 0.6, true)
+        GameTooltip:Show()
+    end)
+    b.ahNote = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    b.ahNote:SetPoint("LEFT", b.ahBtn, "RIGHT", 8, 0)
+    b.ahNote:SetText("працює лише при відкритому аукціоні")
+    b.ahBtn:SetScript("OnLeave", GameTooltip_Hide)
+
+    -- which specs want the item (BiS lists)
+    b.bis = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.bis:SetPoint("RIGHT", b, "RIGHT", -12, 0)
+    b.bis:SetJustifyH("LEFT")
+    b.bis:SetJustifyV("TOP")
+    b.bis:SetSpacing(3)
+
+    -- crafters
+    b.crHeader = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    -- a plain list of rows under the header (made as needed)
+    b.crRows = {}
+    b.crMore = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+end
+
+-- what one recipe needs for sel.qty crafts: list of { id, name, need, have }
+local function needs(key)
+    local c = R.Catalog(key)
+    if not c or not c.reag or #c.reag == 0 then return nil end
+    local made = math.max(1, c.made or 1)
+    local crafts = math.ceil(sel.qty / made)
+    local out = {}
+    for i = 1, #c.reag, 2 do
+        local id, n = c.reag[i], c.reag[i + 1] or 1
+        out[#out + 1] = { id = id, name = R.ItemName(id), need = n * crafts, have = R.Count(id) }
+    end
+    return out, crafts
+end
+
+-- without Auctionator: one missing item per click
+local ahQueue = { key = nil, i = 0, items = {} }
+
+local function updateAhButton()
+    if not page then return end
+    local b = page.right.body
+    if ahQueue.key == sel.key and ahQueue.i > 0 and ahQueue.i < #ahQueue.items then
+        local nxt = ahQueue.items[ahQueue.i + 1]
+        b.ahBtn:SetText(("Далі: %s (%d/%d)"):format(nxt[1], ahQueue.i + 1, #ahQueue.items))
+    else
+        b.ahBtn:SetText("Шукати на аукціоні те, чого бракує")
+    end
+end
+
+function UI.SearchMissing()
+    if not sel.key then return end
+    local list = needs(sel.key)
+    if not list then ns.Print("склад рецепта ще невідомий") return end
+    local items = {}
+    for _, r in ipairs(list) do
+        if r.have < r.need and r.name then items[#items + 1] = { r.name, r.need - r.have } end
+    end
+    if #items == 0 then ns.Print("усього вистачає") return end
+    if not R.AuctionOpen() then ns.Print("спершу відкрий аукціон") return end
+
+    -- Auctionator: everything at once, as a shopping list
+    local ok, listName = R.ShoppingList(items)
+    if ok then
+        ns.Print(("у Auctionator створено список покупок \"%s\" (%d предм.) — пошук іде за всім списком"):format(listName, #items))
+        return
+    end
+
+    -- the game's search: the next missing item on each click
+    if ahQueue.key ~= sel.key or ahQueue.i >= #ahQueue.items then
+        ahQueue.key, ahQueue.i, ahQueue.items = sel.key, 0, items
+    end
+    ahQueue.i = ahQueue.i + 1
+    local it = ahQueue.items[ahQueue.i]
+    local done, why = R.SearchAuction({ it[1] })
+    if not done then ns.Print(why or "не вдалося почати пошук на аукціоні") end
+    updateAhButton()
+end
+
+function UI.RefreshDetails()
+    if not page then return end
+    local r = page.right
+    local index = R.Index()
+    local entry = sel.key and (index[sel.key] or (R.Catalog(sel.key) and { key = sel.key, crafters = {} }))
+    if not entry then
+        sel.key = nil
+        r.body:Hide()
+        r.empty:Show()
+        return
+    end
+    r.empty:Hide()
+    r.body:Show()
+    local b = r.body
+    local c = R.Catalog(sel.key)
+    if not c then R.RequestCatalog(sel.key) end
+
+    b.icon:SetTexture(R.RecipeIcon(sel.key))
+    b.title:SetText(R.RecipeName(sel.key))
+    local prof = c and R.PROF[c.prof]
+    if not prof then
+        for _, e in ipairs(entry.crafters) do prof = R.PROF[e.prof] break end
+    end
+    local sub = prof and prof.name or ""
+    if c and (c.made or 1) > 1 then sub = sub .. (", за раз виходить %d"):format(c.made) end
+    b.sub:SetText(sub)
+    if not b.qty:HasFocus() then b.qty:SetText(sel.qty) end
+
+    -- reagents
+    local list, crafts = needs(sel.key)
+    local shown = 0
+    if list then
+        for i, rg in ipairs(list) do
+            local btn = b.reags[i]
+            if btn then
+                btn.itemID = rg.id
+                btn.icon:SetTexture(R.ItemIcon(rg.id) or 134400)
+                btn.name:SetText(rg.name or ("#" .. rg.id))
+                local enough = rg.have >= rg.need
+                btn.have:SetText(("%sмаєш %d|r / треба %d"):format(enough and "|cff20ff20" or "|cffff6060", rg.have, rg.need))
+                btn:Show()
+                shown = i
+            end
+        end
+        b.reagNote:SetText(crafts and crafts > 1 and ("|cff8c8c8c(%d крафтів)|r"):format(crafts) or "")
+        b.reagNote:ClearAllPoints()
+        b.reagNote:SetPoint("LEFT", b.reagAnchor, "RIGHT", 8, 0)
+    else
+        b.reagNote:SetText(R.FojjiDataAvailable() and "Склад невідомий навіть у базі FojjiCore — питаю в гільдії…"
+            or "Склад невідомий — питаю в гільдії…")
+        b.reagNote:ClearAllPoints()
+        b.reagNote:SetPoint("TOPLEFT", b.reagAnchor, "BOTTOMLEFT", 4, -6)
+    end
+    for i = shown + 1, MAX_REAG do b.reags[i]:Hide() end
+    local last = shown > 0 and b.reags[shown] or b.reagNote
+    b.ahBtn:ClearAllPoints()
+    b.ahBtn:SetPoint("TOPLEFT", last, "BOTTOMLEFT", shown > 0 and 0 or -4, -8)
+    b.ahBtn:SetShown(list ~= nil)
+    b.ahBtn:SetEnabled(R.AuctionOpen())
+    b.ahNote:SetShown(list ~= nil and not R.AuctionOpen())
+    updateAhButton()
+
+    -- crafters: online first, then by name; one line per person and profession source
+    local crafters = {}
+    for _, e in ipairs(entry.crafters) do crafters[#crafters + 1] = e end
+    table.sort(crafters, function(x, y)
+        local mx, my = member(x.name), member(y.name)
+        local ox, oy = mx and mx.online or false, my and my.online or false
+        if ox ~= oy then return ox end
+        if x.name ~= y.name then return x.name < y.name end
+        return x.src < y.src
+    end)
+    -- BiS: for which specs, in which slot, how high in their list
+    local above = list and b.ahBtn or b.reagNote
+    local bis = R.BisSpecsFor(sel.key)
+    b.bis:ClearAllPoints()
+    b.bis:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -12)
+    b.bis:SetPoint("RIGHT", b, "RIGHT", -12, 0)
+    if #bis > 0 then
+        local parts = {}
+        for _, e in ipairs(bis) do
+            local sp = R.BIS_SPEC_NAME[e.spec]
+            local cls = sp and ((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[sp.class]) or sp.class) or ""
+            parts[#parts + 1] = ns.ColorName((sp and sp.name or e.spec) .. " " .. cls, sp and sp.class)
+                .. (" |cff8c8c8c(%s, %s)|r"):format(R.SLOT_NAME[e.slot] or e.slot, e.rank == 1 and "BiS" or ("#" .. e.rank))
+        end
+        b.bis:SetText("|cffffd100BiS для:|r " .. table.concat(parts, ",  "))
+        b.bis:Show()
+        above = b.bis
+    else
+        b.bis:SetText("")
+        b.bis:Hide()
+    end
+    b.crHeader:ClearAllPoints()
+    b.crHeader:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -12)
+    b.crHeader:SetText(#crafters > 0 and ("Хто вміє (%d):"):format(#crafters)
+        or "|cffff6060Ніхто в гільдії ще не вміє цей рецепт|r")
+    -- as many rows as fit above the bottom of the panel
+    local top = b:GetTop() and b.crHeader:GetBottom() and (b.crHeader:GetBottom() - b:GetBottom()) or 300
+    local fit = math.max(3, math.floor((top - 24) / 20))
+    local shown = math.min(#crafters, fit)
+    for i = 1, shown do
+        local row = b.crRows[i]
+        if not row then
+            row = CreateFrame("Button", nil, b)
+            row:SetHeight(20)
+            row:SetPoint("TOPLEFT", b.crHeader, "BOTTOMLEFT", 0, -4 - (i - 1) * 20)
+            row:SetPoint("RIGHT", b, "RIGHT", -14, 0)
+            b.crRows[i] = row
+        end
+        initCrafterRow(row, crafters[i])
+        row:Show()
+    end
+    for i = shown + 1, #b.crRows do b.crRows[i]:Hide() end
+    if #crafters > shown then
+        b.crMore:ClearAllPoints()
+        b.crMore:SetPoint("TOPLEFT", b.crHeader, "BOTTOMLEFT", 4, -8 - shown * 20)
+        b.crMore:SetText(("...і ще %d"):format(#crafters - shown))
+        b.crMore:Show()
+    else
+        b.crMore:Hide()
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- manual add (guild master and officers)
+-- ---------------------------------------------------------------------------
+
+local dlg
+
+-- guild members for the picker: online first, then by name
+local function rosterMembers(filter)
+    local out = {}
+    if not (IsInGuild() and GetNumGuildMembers) then return out end
+    local f = filter and filter:gsub("^%s+", ""):gsub("%s+$", "") or ""
+    local lf = lower(f)
+    for i = 1, GetNumGuildMembers() or 0 do
+        local name, _, _, level, _, _, _, _, online, _, classFile, _, _, mobile = GetGuildRosterInfo(i)
+        local c = ns.Canon(name)
+        if c and (f == "" or c:find(f, 1, true) or lower(c):find(lf, 1, true)) then
+            out[#out + 1] = { name = c, class = classFile, level = level, online = (online and not mobile) and true or false }
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.online ~= b.online then return a.online end
+        return a.name < b.name
+    end)
+    return out
+end
+
+local function rosterNames()
+    local out = {}
+    if not (IsInGuild() and GetNumGuildMembers) then return out end
+    for i = 1, GetNumGuildMembers() or 0 do
+        local name = GetGuildRosterInfo(i)
+        local c = ns.Canon(name)
+        if c then out[#out + 1] = c end
+    end
+    table.sort(out)
+    return out
+end
+
+local function matchMember(text)
+    text = text and text:gsub("^%s+", ""):gsub("%s+$", "") or ""
+    if text == "" then return nil end
+    local lt = lower(text)
+    for _, n in ipairs(rosterNames()) do
+        if n == text or lower(n) == lt then return n end
+    end
+    for _, n in ipairs(rosterNames()) do
+        if n:sub(1, #text) == text or lower(n):sub(1, #lt) == lt then return n end
+    end
+    return nil
+end
+
+-- recipe from a link or a name: key, prof
+local function matchRecipe(text)
+    text = text or ""
+    local s = R.Store()
+    if not s then return nil end
+    local item = tonumber(text:match("item:(%d+)"))
+    local spell = tonumber(text:match("enchant:(%d+)") or text:match("spell:(%d+)"))
+    if spell then
+        local c = s.catalog["s" .. spell]
+        return "s" .. spell, c and c.prof
+    end
+    if item then
+        for key, c in pairs(s.catalog) do
+            if c.item == item then return key, c.prof end
+        end
+        local c = R.Catalog("i" .. item)     -- FojjiCore's list knows the recipe behind most items
+        if c and c.spell and c.spell ~= 0 then return "s" .. c.spell, c.prof end
+        return "i" .. item, nil
+    end
+    return R.FindByName(text)
+end
+
+local function updateDialog()
+    local f = dlg
+    local who = matchMember(f.who:GetText())
+    f.whoHint:SetText(who and ("|cff20ff20" .. who .. "|r") or (f.who:GetText() ~= "" and "|cffff6060нема в гільдії|r" or ""))
+    local key, prof = matchRecipe(f.recipe:GetText())
+    if prof and not f.profPicked then f.prof = prof end
+    f.recipeHint:SetText(key and ("|cff20ff20знайдено: " .. R.RecipeName(key) .. "|r") or
+        (f.recipe:GetText() ~= "" and "|cffff6060не знайдено — встав посилання (Shift+клік по предмету)|r" or ""))
+    local P = f.prof and R.PROF[f.prof]
+    f.profBtn:SetText(P and ("|T%d:14:14|t %s"):format(P.icon, P.name) or "Обери професію")
+    f.save:SetEnabled(who ~= nil and key ~= nil and P ~= nil)
+    f.who.match, f.recipe.match = who, key
+end
+
+local function buildDialog()
+    local f = ns.UI.Window("SaintJavelinToolsRecipeDialog", UIParent, 440, 300, { strata = "DIALOG" })
+    f:SetTitle("Додати рецепт гравцю")
+    f:SetSize(440, 300)
+    f:SetPoint("CENTER", 0, 60)
+    f:SetFrameStrata("DIALOG")
+    f:SetToplevel(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
+    tinsert(UISpecialFrames, f:GetName())
+
+    local c = CreateFrame("Frame", nil, f)
+    if f.Inset then
+        c:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", 12, -10)
+        c:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMRIGHT", -12, 10)
+    else
+        c:SetPoint("TOPLEFT", 24, -30)
+        c:SetPoint("BOTTOMRIGHT", -24, 20)
+    end
+
+    local function lbl(text, anchor, y)
+        local fs = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        if anchor then fs:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", -6, y or -10) else fs:SetPoint("TOPLEFT") end
+        fs:SetText(text)
+        return fs
+    end
+    local function box(anchor, w)
+        local e = ns.UI.Edit(c)
+        e:SetAutoFocus(false)
+        e:SetSize(w, 22)
+        e:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 6, -2)
+        e:SetScript("OnEscapePressed", function() f:Hide() end)
+        e:HookScript("OnTextChanged", updateDialog)
+        return e
+    end
+
+    local l1 = lbl("Гравець  |cff8c8c8c(обери зі списку або почни вводити ім'я)|r")
+    f.who = box(l1, 180)
+    f.pick = ns.UI.Button(c)
+    f.pick:SetSize(90, 22)
+    f.pick:SetPoint("LEFT", f.who, "RIGHT", 6, 0)
+    f.pick:SetText("Список")
+    f.pick:SetScript("OnClick", function(btn) UI.MemberMenu(btn) end)
+    f.whoHint = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.whoHint:SetPoint("LEFT", f.pick, "RIGHT", 8, 0)
+    f.whoHint:SetPoint("RIGHT", c, "RIGHT", 0, 0)
+    f.whoHint:SetJustifyH("LEFT")
+    f.whoHint:SetWordWrap(false)
+    -- Enter: take the only match, or show the list of matches
+    f.who:SetScript("OnEnterPressed", function(self)
+        local list = rosterMembers(self:GetText())
+        if #list == 1 then
+            self:SetText(list[1].name)
+            updateDialog()
+            f.recipe:SetFocus()
+        else
+            UI.MemberMenu(f.pick)
+        end
+    end)
+    f.who:SetScript("OnTabPressed", function(self)
+        if self.match then self:SetText(self.match) end
+        f.recipe:SetFocus()
+    end)
+
+    local l2 = lbl("Рецепт  |cff8c8c8c(назва або Shift+клік по предмету)|r", f.who)
+    f.recipe = box(l2, 390)
+    f.recipe:SetScript("OnTabPressed", function() f.who:SetFocus() end)
+    f.recipeHint = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.recipeHint:SetPoint("TOPLEFT", f.recipe, "BOTTOMLEFT", 0, -3)
+    f.recipeHint:SetPoint("RIGHT", c, "RIGHT", 0, 0)
+    f.recipeHint:SetJustifyH("LEFT")
+
+    local l3 = lbl("Професія", f.recipe, -26)
+    f.profBtn = ns.UI.Button(c)
+    f.profBtn:SetSize(180, 22)
+    f.profBtn:SetPoint("TOPLEFT", l3, "BOTTOMLEFT", 0, -4)
+    f.profBtn:SetScript("OnClick", function(btn)
+        if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+        MenuUtil.CreateContextMenu(btn, function(_, root)
+            for _, p in ipairs(R.PROFS) do
+                root:CreateRadio(("|T%d:14:14|t %s"):format(p.icon, p.name), function() return f.prof == p.id end, function()
+                    f.prof, f.profPicked = p.id, true
+                    updateDialog()
+                end)
+            end
+        end)
+    end)
+
+    f.save = ns.UI.Button(c)
+    f.save:SetSize(120, 24)
+    f.save:SetPoint("BOTTOMRIGHT", -130, 0)
+    f.save:SetText("Додати")
+    f.save:SetScript("OnClick", function()
+        local who, key = f.who.match, f.recipe.match
+        if who and key and f.prof and R.SetManual(who, f.prof, key, true) then
+            ns.Print(("%s: додано рецепт %s"):format(who, R.RecipeName(key)))
+            sel.key = key
+            f:Hide()
+            UI.Refresh()
+        end
+    end)
+    local cancel = ns.UI.Button(c)
+    cancel:SetSize(120, 24)
+    cancel:SetPoint("BOTTOMRIGHT")
+    cancel:SetText("Скасувати")
+    cancel:SetScript("OnClick", function() f:Hide() end)
+    return f
+end
+
+-- the list of guild members, filtered by what is typed in the name box
+function UI.MemberMenu(anchor)
+    if not dlg or not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    local typed = dlg.who:GetText() or ""
+    if dlg.who.match and typed == dlg.who.match then typed = "" end   -- a full name is in: show everyone
+    local list = rosterMembers(typed)
+    MenuUtil.CreateContextMenu(anchor, function(_, root)
+        if root.SetScrollMode then root:SetScrollMode(360) end
+        root:CreateTitle(#list > 0 and ("Гравців: %d"):format(#list) or "Нікого не знайдено")
+        for _, m in ipairs(list) do
+            local text = (m.online and DOT_ON or DOT_OFF) .. " " .. ns.ColorName(m.name, m.class)
+                .. ((m.level or 0) > 0 and (" |cff8c8c8c" .. m.level .. "|r") or "")
+            root:CreateButton(text, function()
+                dlg.who:SetText(m.name)
+                updateDialog()
+                dlg.recipe:SetFocus()
+            end)
+        end
+    end)
+end
+
+function UI.OpenAddDialog()
+    if not R.CanEditManual() then
+        ns.Print("додавати рецепти вручну можуть лише ГМ та офіцери")
+        return
+    end
+    dlg = dlg or buildDialog()
+    dlg.who:SetText("")
+    dlg.prof, dlg.profPicked = nil, false
+    dlg.recipe:SetText(sel.key and R.RecipeName(sel.key) or "")
+    if sel.key then
+        local c = R.Catalog(sel.key)
+        dlg.prof = c and c.prof
+    end
+    dlg:Show()
+    updateDialog()
+    dlg.who:SetFocus()
+end
+
+-- Shift+click on an item while the recipe box has focus puts its link there
+local function onInsertLink(link)
+    if dlg and dlg:IsShown() and dlg.recipe:HasFocus() and type(link) == "string" then
+        dlg.recipe:SetText(link)
+        return true
+    end
+end
+if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", onInsertLink) end
+if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", onInsertLink) end
+
+-- ---------------------------------------------------------------------------
+-- page
+-- ---------------------------------------------------------------------------
+
+function UI.Refresh()
+    if not page or not page:IsVisible() then return end
+    local inGuild = IsInGuild()
+    page.noGuild:SetShown(not inGuild)
+    page.left:SetShown(inGuild)
+    page.right:SetShown(inGuild)
+    if not inGuild then return end
+    page.addBtn:SetShown(R.CanEditManual())
+    UI.RefreshList()
+    UI.RefreshDetails()
+end
+
+local pending = false
+local function queueRefresh()
+    if pending then return end
+    pending = true
+    C_Timer.After(0.2, function()
+        pending = false
+        UI.Refresh()
+    end)
+end
+ns.Listen("RECIPES_CHANGED", queueRefresh)
+ns.Listen("RECIPES_ITEMS", queueRefresh)
+ns.On("BAG_UPDATE_DELAYED", function() if page and page:IsVisible() then queueRefresh() end end)
+for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
+    ns.On(e, function() if page and page:IsVisible() then queueRefresh() end end)
+end
+
+ns.RegisterPage(4, {
+    build = function(p)
+        page = p
+        page.left = buildLeft(p)
+        buildRight(p)
+        page.noGuild = p:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+        page.noGuild:SetPoint("CENTER")
+        page.noGuild:SetText("Рецепти доступні лише в гільдії.")
+    end,
+    onShow = function()
+        ns.RequestRoster()
+        R.ImportFojji(false)
+        UI.Refresh()
+    end,
+})

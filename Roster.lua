@@ -1,0 +1,491 @@
+local _, ns = ...
+
+local ROW_HEIGHT = 20
+local COLUMNS = {
+    { key = "name",  label = "Ім'я",      width = 150 },
+    { key = "level", label = "Рів.",      width = 40, justify = "CENTER" },
+    { key = "class", label = "Клас",      width = 80 },
+    { key = "rank",  label = "Звання",    width = 110 },
+    { key = "main",  label = "Основний спек", width = 110, role = true },
+    { key = "second", label = "Другий спек",  width = 110, role = true },
+    { key = "zone",  label = "Локація",   width = 120 },
+    { key = "note",  label = "Нотатка" },             -- takes the rest
+}
+
+local R = {}
+ns.Roster = R
+
+-- ---------------------------------------------------------------------------
+-- data
+-- ---------------------------------------------------------------------------
+
+local function lastOnlineText(index)
+    if not GetGuildRosterLastOnline then return "офлайн" end
+    local y, m, d, h = GetGuildRosterLastOnline(index)
+    if (y or 0) > 0 then return ("офлайн %d р."):format(y) end
+    if (m or 0) > 0 then return ("офлайн %d міс."):format(m) end
+    if (d or 0) > 0 then return ("офлайн %d дн."):format(d) end
+    if (h or 0) > 0 then return ("офлайн %d год."):format(h) end
+    return "офлайн <1 год."
+end
+
+local function lastOnlineHours(index)
+    if not GetGuildRosterLastOnline then return 0 end
+    local y, m, d, h = GetGuildRosterLastOnline(index)
+    return (((y or 0) * 12 + (m or 0)) * 30 + (d or 0)) * 24 + (h or 0)
+end
+
+local function str(v)
+    if type(v) ~= "string" or ns.Secret(v) then return "" end
+    return v
+end
+
+function R.Fetch()
+    local list, total, online = {}, 0, 0
+    if not IsInGuild() or not GetNumGuildMembers then return list, 0, 0 end
+    for i = 1, GetNumGuildMembers() or 0 do
+        local name, rank, rankIndex, level, classLocal, zone, note, officerNote,
+              isOnline, status, classFile, _, _, isMobile = GetGuildRosterInfo(i)
+        if type(name) == "string" and not ns.Secret(name) and name ~= "" then
+            total = total + 1
+            local on = isOnline and not isMobile
+            if on then online = online + 1 end
+            list[#list + 1] = {
+                index = i,
+                full = name,
+                name = ns.Short(name),
+                rank = str(rank),
+                rankIndex = tonumber(rankIndex) or 99,
+                level = tonumber(level) or 0,
+                classLocal = str(classLocal),
+                classFile = type(classFile) == "string" and classFile or nil,
+                zone = on and str(zone) or lastOnlineText(i),
+                away = on and 0 or lastOnlineHours(i),
+                note = str(note),
+                officerNote = str(officerNote),
+                online = on and true or false,
+                mobile = isMobile and true or false,
+                status = tonumber(status) or 0,
+            }
+            local e = list[#list]
+            local D = ns.EventsData
+            if D then
+                e.main, e.second = D.GetMemberSpecs(name)
+                local m, s2 = e.main and D.SpecInfo(e.main), e.second and D.SpecInfo(e.second)
+                -- empty ones sort last
+                e.mainName = m and m.name or "\255"
+                e.secondName = s2 and s2.name or "\255"
+            end
+        end
+    end
+    return list, total, online
+end
+
+-- ---------------------------------------------------------------------------
+-- sorting / filtering
+-- ---------------------------------------------------------------------------
+
+local SORTS = {
+    online = function(a, b)
+        if a.online ~= b.online then return a.online end
+        if a.online then
+            if a.rankIndex ~= b.rankIndex then return a.rankIndex < b.rankIndex end
+        elseif a.away ~= b.away then
+            return a.away < b.away
+        end
+        return nil
+    end,
+    name  = function(a, b) if a.name ~= b.name then return a.name < b.name end end,
+    level = function(a, b) if a.level ~= b.level then return a.level < b.level end end,
+    class = function(a, b) if a.classLocal ~= b.classLocal then return a.classLocal < b.classLocal end end,
+    rank  = function(a, b) if a.rankIndex ~= b.rankIndex then return a.rankIndex < b.rankIndex end end,
+    zone  = function(a, b)
+        if a.online ~= b.online then return a.online end
+        if a.online then
+            if a.zone ~= b.zone then return a.zone < b.zone end
+        elseif a.away ~= b.away then
+            return a.away < b.away
+        end
+    end,
+    note  = function(a, b) if a.note ~= b.note then return a.note < b.note end end,
+    main  = function(a, b) if a.mainName ~= b.mainName then return a.mainName < b.mainName end end,
+    second = function(a, b) if a.secondName ~= b.secondName then return a.secondName < b.secondName end end,
+}
+
+local function sortList(list)
+    local key, asc = ns.db.sortKey or "online", ns.db.sortAsc
+    local cmp = SORTS[key] or SORTS.online
+    -- "online" is a ready-made order; the default direction for it is the natural one
+    if key == "online" then asc = true end
+    table.sort(list, function(a, b)
+        if cmp(a, b) then return asc end
+        if cmp(b, a) then return not asc end
+        return a.name < b.name
+    end)
+end
+
+local function matches(e, q)
+    if q == "" then return true end
+    local hay = (e.name .. " " .. e.rank .. " " .. e.classLocal .. " " .. e.zone .. " " .. e.note):lower()
+    return hay:find(q, 1, true) ~= nil
+end
+
+-- ---------------------------------------------------------------------------
+-- rows
+-- ---------------------------------------------------------------------------
+
+local function canSeeOfficerNotes()
+    if C_GuildInfo and C_GuildInfo.CanViewOfficerNote then return C_GuildInfo.CanViewOfficerNote() end
+    if CanViewOfficerNote then return CanViewOfficerNote() end
+    return false
+end
+
+local function rowOnEnter(row)
+    local d = row.data
+    if not d then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(ns.ColorName(d.name, d.classFile))
+    GameTooltip:AddLine(("%d рівень, %s"):format(d.level, d.classLocal), 1, 1, 1)
+    GameTooltip:AddLine("Звання: " .. d.rank, 1, 1, 1)
+    GameTooltip:AddLine(d.online and ("Локація: " .. d.zone) or d.zone, 0.8, 0.8, 0.8)
+    if d.mobile then GameTooltip:AddLine("У мобільному застосунку", 0.6, 0.6, 0.6) end
+    if d.note ~= "" then GameTooltip:AddLine("Нотатка: " .. d.note, 1, 0.82, 0, true) end
+    if d.officerNote ~= "" and canSeeOfficerNotes() then
+        GameTooltip:AddLine("Офіцерська нотатка: " .. d.officerNote, 0.25, 1, 0.25, true)
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("ЛКМ — шепнути, ПКМ — меню", 0.5, 0.5, 0.5)
+    GameTooltip:Show()
+end
+
+local function openMenu(row)
+    local d = row.data
+    if not d then return end
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then
+        ns.Whisper(d.full)
+        return
+    end
+    MenuUtil.CreateContextMenu(row, function(_, root)
+        root:CreateTitle(ns.ColorName(d.name, d.classFile) .. " |cff8c8c8c— " .. d.rank .. "|r")
+        root:CreateButton("Шепнути", function() ns.Whisper(d.full) end)
+        if d.online then
+            root:CreateButton("Запросити в групу", function() ns.Invite(d.full) end)
+        end
+    end)
+end
+
+local function rowOnClick(row, button)
+    local d = row.data
+    if not d then return end
+    if button == "RightButton" then
+        openMenu(row)
+    else
+        ns.Whisper(d.full)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- main / second role
+-- ---------------------------------------------------------------------------
+
+local ROLE_NAMES = { T = "Tank", H = "Healer", D = "DPS" }
+local ROLE_ORDER = { T = 1, H = 2, D = 3 }
+local ROLE_ICON = {
+    T = "|TInterface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES:14:14:0:0:64:64:0:19:22:41|t",
+    H = "|TInterface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES:14:14:0:0:64:64:20:39:1:20|t",
+    D = "|TInterface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES:14:14:0:0:64:64:20:39:22:41|t",
+}
+
+function R.SpecText(specID)
+    local sp = specID and ns.EventsData.SpecInfo(specID)
+    if not sp then return "" end
+    return ("|T%s:14:14:0:0:64:64:5:59:5:59|t %s"):format(sp.icon or "", sp.name)
+end
+
+local function roleLine(sp)
+    return sp and sp.role and ROLE_NAMES[sp.role] and ("Роль: " .. ROLE_NAMES[sp.role]) or nil
+end
+
+function R.RoleCellEnter(cell, row)
+    local d = row.data
+    if not d then return end
+    GameTooltip:SetOwner(cell, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(cell.which == "main" and "Основний спек" or "Другий спек")
+    local sp = d[cell.which] and ns.EventsData.SpecInfo(d[cell.which])
+    GameTooltip:AddLine(sp and sp.name or "не вказаний", 1, 1, 1)
+    local rl = roleLine(sp)
+    if rl then GameTooltip:AddLine(rl, 0.8, 0.8, 0.8) end
+    if ns.EventsData.CanEditRoles(d.full) then
+        GameTooltip:AddLine("Клік — змінити", 0.5, 0.5, 0.5)
+    end
+    GameTooltip:Show()
+end
+
+function R.RoleMenu(cell, d, which)
+    if not d then return end
+    local D = ns.EventsData
+    if not D.CanEditRoles(d.full) then
+        ns.Print("спеки змінює сам гравець або офіцери")
+        return
+    end
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    local specs = D.SpecsOfClass(D.ClassIDOf(d.classFile))
+    MenuUtil.CreateContextMenu(cell, function(_, root)
+        root:CreateTitle((which == "main" and "Основний спек: " or "Другий спек: ") .. ns.ColorName(d.name, d.classFile))
+        local function set(specID)
+            local main, second = D.GetMemberSpecs(d.full)
+            if which == "main" then main = specID else second = specID end
+            D.SetMemberSpecs(d.full, main, second)
+        end
+        for _, sp in ipairs(specs) do
+            root:CreateRadio(R.SpecText(sp.id), function() return d[which] == sp.id end, function() set(sp.id) end)
+        end
+        root:CreateRadio("|cff8c8c8cНе вказано|r", function() return d[which] == nil end, function() set(nil) end)
+    end)
+end
+
+local function setupRow(row)
+    row.cols = {}
+    local x = 6
+    for _, col in ipairs(COLUMNS) do
+        local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetJustifyH(col.justify or "LEFT")
+        fs:SetWordWrap(false)
+        fs:SetPoint("LEFT", row, "LEFT", x, 0)
+        if col.width then
+            fs:SetWidth(col.width - 8)
+            x = x + col.width
+        else
+            fs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        end
+        row.cols[col.key] = fs
+        if col.role then
+            -- a clickable cell: pick the role from a menu
+            local cell = CreateFrame("Button", nil, row)
+            cell:SetPoint("TOPLEFT", row, "TOPLEFT", x - col.width - 2, 0)
+            cell:SetSize(col.width, ROW_HEIGHT)
+            cell:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            cell.which = col.key
+            cell:SetScript("OnClick", function(self) R.RoleMenu(self, row.data, self.which) end)
+            cell:SetScript("OnEnter", function(self) R.RoleCellEnter(self, row) end)
+            cell:SetScript("OnLeave", GameTooltip_Hide)
+            local hl = cell:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetColorTexture(1, 0.82, 0, 0.12)
+            row["cell_" .. col.key] = cell
+        end
+    end
+    row.stripe = row:CreateTexture(nil, "BACKGROUND")
+    row.stripe:SetAllPoints()
+    row.stripe:SetColorTexture(1, 1, 1, 0.035)
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(0.3, 0.65, 1, 0.15)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", rowOnClick)
+    row:SetScript("OnEnter", rowOnEnter)
+    row:SetScript("OnLeave", GameTooltip_Hide)
+    row.isSetUp = true
+end
+
+local STATUS = { [1] = " |cffffd100<AFK>|r", [2] = " |cffff4040<DND>|r" }
+
+local function initRow(row, d)
+    if not row.isSetUp then setupRow(row) end
+    row:SetHeight(ROW_HEIGHT)
+    row.data = d
+    row.stripe:SetShown(d.pos % 2 == 0)
+    local c = row.cols
+    local gray = not d.online
+    if gray then
+        c.name:SetText("|cff8c8c8c" .. d.name .. "|r" .. (d.mobile and " |cff8c8c8c(моб.)|r" or ""))
+    else
+        c.name:SetText(ns.ColorName(d.name, d.classFile) .. (STATUS[d.status] or ""))
+    end
+    c.level:SetText(d.level > 0 and d.level or "")
+    c.class:SetText(d.classLocal)
+    c.rank:SetText(d.rank)
+    c.zone:SetText(d.zone)
+    c.note:SetText(d.note)
+    c.main:SetText(R.SpecText(d.main))
+    c.second:SetText(R.SpecText(d.second))
+    local v = gray and 0.55 or 1
+    for key, fs in pairs(c) do
+        if key ~= "name" then fs:SetTextColor(v, v, v) end
+    end
+    if not gray then c.note:SetTextColor(1, 0.82, 0) end
+end
+
+-- ---------------------------------------------------------------------------
+-- page
+-- ---------------------------------------------------------------------------
+
+local page
+
+function R.Refresh()
+    if not page or not page:IsVisible() then return end
+    if not IsInGuild() then
+        page.empty:SetText("Ти не перебуваєш у гільдії.")
+        page.empty:Show()
+        page.count:SetText("")
+        page.scrollBox:SetDataProvider(CreateDataProvider({}))
+        return
+    end
+    page.empty:Hide()
+
+    local list, total, online = R.Fetch()
+    local q = (page.search:GetText() or ""):lower()
+    local shown = {}
+    for _, e in ipairs(list) do
+        if (ns.db.showOffline or e.online) and matches(e, q) then
+            shown[#shown + 1] = e
+        end
+    end
+    sortList(shown)
+    for i, e in ipairs(shown) do e.pos = i end
+
+    local guild = GetGuildInfo("player")
+    page.count:SetText(("%s  |cff20ff20%d|r онлайн / %d"):format(
+        type(guild) == "string" and not ns.Secret(guild) and ("|cff4da6ff<" .. guild .. ">|r") or "",
+        online, total))
+
+    page.scrollBox:SetDataProvider(CreateDataProvider(shown), ScrollBoxConstants and ScrollBoxConstants.RetainScrollPosition)
+    R.UpdateHeaders()
+end
+
+-- several roster events can arrive in a burst; redraw once
+local pending = false
+function R.QueueRefresh()
+    if pending then return end
+    pending = true
+    C_Timer.After(0.15, function()
+        pending = false
+        R.Refresh()
+    end)
+end
+
+function R.UpdateHeaders()
+    for _, h in ipairs(page.headers) do
+        local label = h.col.label
+        if ns.db.sortKey == h.col.key then
+            label = label .. (ns.db.sortAsc and " |TInterface\\Buttons\\Arrow-Up-Up:12:12|t" or " |TInterface\\Buttons\\Arrow-Down-Up:12:12|t")
+        end
+        h.text:SetText(label)
+    end
+end
+
+local function headerOnClick(h)
+    local key = h.col.key
+    if ns.db.sortKey == key then
+        if ns.db.sortAsc then
+            ns.db.sortAsc = false
+        else
+            -- third click: back to the default order (online first, by rank)
+            ns.db.sortKey, ns.db.sortAsc = "online", false
+        end
+    else
+        ns.db.sortKey, ns.db.sortAsc = key, true
+    end
+    R.Refresh()
+end
+
+local function build(p)
+    page = p
+
+    -- top bar --------------------------------------------------------------
+    local okSearch, search = true, ns.UI.Search(p)
+    if not okSearch then
+        search = ns.UI.Edit(p)
+        search:SetAutoFocus(false)
+    end
+    search:SetSize(200, 20)
+    search:SetPoint("TOPLEFT", 6, -4)
+    if search.Instructions then search.Instructions:SetText("Пошук: ім'я, звання, нотатка…") end
+    search:HookScript("OnTextChanged", function() R.Refresh() end)
+    p.search = search
+
+    local cb = ns.UI.Check(p)
+    cb:SetSize(16, 16)
+    cb:SetPoint("LEFT", search, "RIGHT", 14, 0)
+    cb:SetChecked(ns.db.showOffline)
+    cb:SetScript("OnClick", function(self)
+        ns.db.showOffline = self:GetChecked() and true or false
+        R.Refresh()
+    end)
+    local cbText = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cbText:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+    cbText:SetText("Показувати офлайн")
+    if cb.Text then cb.Text:SetText("") end
+    if cb.text then cb.text:SetText("") end
+
+    local count = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    count:SetPoint("TOPRIGHT", -8, -8)
+    p.count = count
+
+    -- column headers ---------------------------------------------------------
+    p.headers = {}
+    local x = 0
+    for i, col in ipairs(COLUMNS) do
+        local h = CreateFrame("Button", nil, p)
+        h:SetHeight(20)
+        h:SetPoint("TOPLEFT", p, "TOPLEFT", x, -32)
+        if col.width then
+            h:SetWidth(col.width)
+            x = x + col.width
+        else
+            h:SetPoint("RIGHT", p, "RIGHT", -20, 0)
+        end
+        local bg = h:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.08 or 0.05)
+        local hl = h:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(0.3, 0.65, 1, 0.2)
+        h.text = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        h.text:SetPoint("LEFT", 6, 0)
+        h.text:SetPoint("RIGHT", -4, 0)
+        h.text:SetJustifyH(col.justify or "LEFT")
+        h.col = col
+        h:SetScript("OnClick", headerOnClick)
+        p.headers[i] = h
+    end
+
+    -- list -----------------------------------------------------------------
+    local scrollBox = CreateFrame("Frame", nil, p, "WowScrollBoxList")
+    scrollBox:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -54)
+    scrollBox:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 0)
+    local scrollBar = CreateFrame("EventFrame", nil, p, "MinimalScrollBar")
+    scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
+    scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
+    local view = CreateScrollBoxListLinearView()
+    view:SetElementExtent(ROW_HEIGHT)
+    view:SetElementInitializer("Button", initRow)
+    ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+    p.scrollBox = scrollBox
+
+    local empty = p:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    empty:SetPoint("CENTER")
+    empty:Hide()
+    p.empty = empty
+
+    R.UpdateHeaders()
+end
+
+local ticker
+ns.RegisterPage(1, {
+    build = build,
+    onShow = function()
+        ns.RequestRoster()
+        R.Refresh()
+        -- the server answers roster requests at most every ~10s; keep it fresh while open
+        if ticker then ticker:Cancel() end
+        ticker = C_Timer.NewTicker(15, ns.RequestRoster)
+    end,
+    onHide = function()
+        if ticker then ticker:Cancel() ticker = nil end
+    end,
+})
+
+ns.On("GUILD_ROSTER_UPDATE", function() R.QueueRefresh() end)
+ns.Listen("EVENTS_CHANGED", function() R.QueueRefresh() end)
+ns.On("PLAYER_GUILD_UPDATE", function() R.QueueRefresh() end)

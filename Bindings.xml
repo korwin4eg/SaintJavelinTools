@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="SAINTJAVELINTOOLS_TOGGLE" header="SAINTJAVELINTOOLS" category="ADDONS">
+		SaintJavelinTools_Toggle()
+	</Binding>
+</Bindings>

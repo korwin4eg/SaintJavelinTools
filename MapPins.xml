@@ -1,0 +1,13 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<Frame name="SaintJavelinToolsMapPinTemplate" mixin="SaintJavelinToolsMapPinMixin" inherits="MapCanvasPinTemplate" virtual="true">
+		<Size x="14" y="14"/>
+		<Layers>
+			<Layer level="ARTWORK">
+				<Texture parentKey="Icon" file="Interface\WorldMap\WorldMapPartyIcon" setAllPoints="true"/>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnLoad method="OnLoad"/>
+		</Scripts>
+	</Frame>
+</Ui>
