@@ -1,6 +1,8 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Recipes: a one-time chat reminder for each learned crafting profession whose window has not been opened yet, so its recipes reach the guild; the recipes footer lists those professions too.
+- Recipes: the empty BiS tab now says that BiS lists start working once FojjiCore (with its FojjiCore_BiS module) is installed; the other tabs work without it.
 - Fixed "Blizzard_MapCanvas.lua:309: assertion failed" when guild members are shown on the world map: the pin template no longer sets its own OnEnter/OnLeave scripts, which the map canvas adds itself.
 
 ## 0.6.4

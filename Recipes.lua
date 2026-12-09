@@ -293,7 +293,8 @@ function UI.RefreshList()
     if #list == 0 then
         if bis then
             page.empty:SetText(R.BisAvailable() and "У цих BiS-списках нема предметів, які крафтяться." or
-                "BiS-списки беруться з FojjiCore: BiS — він не встановлений чи вимкнений.")
+                "BiS-списки запрацюють після встановлення аддона FojjiCore (разом із модулем FojjiCore_BiS).\n" ..
+                "Решта вкладок працює і без нього.")
         elseif raw ~= "" then
             page.empty:SetText("Нічого не знайдено.")
         else
@@ -317,8 +318,14 @@ function UI.RefreshList()
     else
         lines[1] = "Відкрий вікно своєї професії, щоб додати свої рецепти."
     end
+    local unscanned = R.MyUnscanned()
+    if #mine > 0 and #unscanned > 0 then
+        lines[#lines + 1] = "|cffff9933Ще не відкривав вікно професії: " .. R.ProfNames(unscanned):gsub("|cffffd100", ""):gsub("|r", "") .. "|r"
+    elseif #mine == 0 and #unscanned > 0 then
+        lines[1] = "Відкрий вікно професії " .. R.ProfNames(unscanned) .. ", щоб гільдія бачила твої рецепти."
+    end
     if R.FojjiAvailable() then
-        lines[2] = ("|cff8c8c8cFojjiCore: імпортовано %d профес. гільдійців%s|r"):format(R.fojjiCount or 0,
+        lines[#lines + 1] = ("|cff8c8c8cFojjiCore: імпортовано %d профес. гільдійців%s|r"):format(R.fojjiCount or 0,
             R.FojjiDataAvailable() and ", склад рецептів — з його бази" or "")
     end
     page.foot:SetText(table.concat(lines, "\n"))

@@ -559,6 +559,83 @@ function R.Index()
     return out
 end
 
+-- ---------------------------------------------------------------------------
+-- professions I know but have not scanned yet
+-- ---------------------------------------------------------------------------
+
+-- ids of the crafting professions this character has learned
+function R.MyLearned()
+    local out, seen = {}, {}
+    local function add(id)
+        if id and R.PROF[id] and not seen[id] then seen[id] = true out[#out + 1] = id end
+    end
+    if GetProfessions and GetProfessionInfo then
+        local list = { GetProfessions() }
+        for i = 1, 6 do
+            if list[i] then
+                local name, _, rank, _, _, _, skillLine = GetProfessionInfo(list[i])
+                if (rank or 0) > 0 then add(R.PROF[skillLine] and skillLine or byName[name]) end
+            end
+        end
+    end
+    if GetNumSkillLines and GetSkillLineInfo then
+        for i = 1, GetNumSkillLines() or 0 do
+            local name, isHeader, _, rank = GetSkillLineInfo(i)
+            if not isHeader and type(name) == "string" and not ns.Secret(name) and (rank or 0) > 0 then
+                add(byName[name])
+            end
+        end
+    end
+    table.sort(out, function(a, b) return R.PROF[a].order < R.PROF[b].order end)
+    return out
+end
+
+-- learned professions with no scan of mine in the guild's book
+function R.MyUnscanned()
+    local done = {}
+    for _, e in ipairs(R.Mine()) do done[e.prof] = true end
+    local out = {}
+    for _, id in ipairs(R.MyLearned()) do
+        if not done[id] then out[#out + 1] = id end
+    end
+    return out
+end
+
+local function profNames(ids)
+    local t = {}
+    for _, id in ipairs(ids) do t[#t + 1] = "|cffffd100" .. R.PROF[id].name .. "|r" end
+    if #t <= 1 then return t[1] or "" end
+    return table.concat(t, ", ", 1, #t - 1) .. " і " .. t[#t]
+end
+R.ProfNames = profNames
+
+-- once per profession per character: say in chat which windows to open
+local function remindUnscanned()
+    if not ns.IsMember() then return end
+    local me = ns.Me()
+    if not me then return end
+    ns.db.profReminded = ns.db.profReminded or {}
+    local done = ns.db.profReminded[me] or {}
+    ns.db.profReminded[me] = done
+    local todo = {}
+    for _, id in ipairs(R.MyUnscanned()) do
+        if not done[id] then todo[#todo + 1] = id end
+    end
+    if #todo == 0 then return end
+    for _, id in ipairs(todo) do done[id] = true end
+    ns.Print(("відкрий вікно професії %s, щоб гільдія бачила твої рецепти."):format(profNames(todo)))
+end
+
+local reminderStarted = false
+ns.On("PLAYER_ENTERING_WORLD", function()
+    if reminderStarted then return end
+    reminderStarted = true
+    C_Timer.After(25, function()
+        local ok, err = pcall(remindUnscanned)
+        if not ok then geterrorhandler()(err) end
+    end)
+end)
+
 -- my own scanned professions: list of entries
 function R.Mine()
     local s = R.Store()
