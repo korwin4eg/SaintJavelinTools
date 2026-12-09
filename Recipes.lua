@@ -223,8 +223,9 @@ local function buildLeft(p)
 
     -- one button per learned crafting profession: opens its window for a scan
     local strip = CreateFrame("Frame", nil, left)
-    strip:SetPoint("BOTTOMLEFT", foot, "TOPLEFT", 0, 4)
-    strip:SetPoint("BOTTOMRIGHT", foot, "TOPRIGHT", 0, 4)
+    -- anchored to the column, not to the footer text: secure buttons cannot depend on text or textures
+    strip:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 4, 52)
+    strip:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -4, 52)
     strip:SetHeight(20)
     strip.label = strip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     strip.label:SetPoint("LEFT", 0, 0)
