@@ -1,6 +1,6 @@
 # Saint Javelin Tools
 
-## Unreleased
+## 0.6.5
 - Narrow buttons (close "X", "-", "+", "Inv") center their text without side insets, so it is no longer cut to ".." at some window scales.
 - Tooltips of roster rows, event signups and recipe crafters open next to the mouse pointer instead of past the right edge of the window.
 - Roster: the SJ column shows a small blue badge with yellow "SJ" letters instead of the tiny round emblem (grey when the player is not online with the addon).
