@@ -4,7 +4,7 @@ local ROW_HEIGHT = 20
 local COLUMNS = {
     { key = "name",  label = "Ім'я",      width = 150 },
     { key = "sj",    label = "SJ",        width = 36, justify = "CENTER",
-      tip = "Saint Javelin Tools: яскрава емблема — гравець зараз у грі з аддоном, тьмяна — аддон у нього був" },
+      tip = "Saint Javelin Tools: синій значок SJ — гравець зараз у грі з аддоном, сірий — аддон у нього був" },
     { key = "level", label = "Рів.",      width = 40, justify = "CENTER" },
     { key = "class", label = "Клас",      width = 80 },
     { key = "rank",  label = "Звання",    width = 110 },
@@ -269,6 +269,16 @@ local function setupRow(row)
             fs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
         end
         row.cols[col.key] = fs
+        if col.key == "sj" then
+            -- a small blue badge with yellow "SJ": readable at any size, unlike the round emblem
+            local badge = row:CreateTexture(nil, "ARTWORK")
+            badge:SetSize(22, 13)
+            badge:SetPoint("CENTER", fs, "CENTER", 0, 0)
+            badge:SetColorTexture(0, 0.36, 0.73, 1)
+            row.sjBadge = badge
+            fs:SetFontObject("GameFontNormalSmall")
+            fs:SetDrawLayer("OVERLAY", 2)
+        end
         if col.role then
             -- a clickable cell: pick the role from a menu
             local cell = CreateFrame("Button", nil, row)
@@ -299,11 +309,22 @@ local function setupRow(row)
 end
 
 -- the addon's emblem: bright when they are online with it, dim when they have had it
-local SJ_ICON = "Interface\\AddOns\\SaintJavelinTools\\Textures\\Emblem"
-local SJ_MARK = {
-    [2] = "|T" .. SJ_ICON .. ":15:15|t",
-    [1] = "|T" .. SJ_ICON .. ":15:15:0:0:128:128:0:128:0:128:110:110:110|t",
-}
+-- the "SJ" badge: bright blue with yellow letters when online with the addon, grey when they had it
+local function paintSJ(c, badge, state)
+    if not state or state == 0 then
+        c:SetText("")
+        if badge then badge:Hide() end
+        return
+    end
+    c:SetText("SJ")
+    if state == 2 then
+        c:SetTextColor(1, 0.835, 0)
+        if badge then badge:SetColorTexture(0, 0.36, 0.73, 1) badge:Show() end
+    else
+        c:SetTextColor(0.62, 0.64, 0.68)
+        if badge then badge:SetColorTexture(0.2, 0.23, 0.29, 1) badge:Show() end
+    end
+end
 
 local STATUS = { [1] = " |cffffd100<AFK>|r", [2] = " |cffff4040<DND>|r" }
 
@@ -319,7 +340,7 @@ local function initRow(row, d)
     else
         c.name:SetText(ns.ColorName(d.name, d.classFile) .. (STATUS[d.status] or ""))
     end
-    c.sj:SetText(SJ_MARK[d.sj] or "")
+    paintSJ(c.sj, row.sjBadge, d.sj)
     c.level:SetText(d.level > 0 and d.level or "")
     c.class:SetText(d.classLocal)
     c.rank:SetText(d.rank)
@@ -329,7 +350,7 @@ local function initRow(row, d)
     c.second:SetText(R.SpecText(d.second))
     local v = gray and 0.55 or 1
     for key, fs in pairs(c) do
-        if key ~= "name" then fs:SetTextColor(v, v, v) end
+        if key ~= "name" and key ~= "sj" then fs:SetTextColor(v, v, v) end
     end
     if not gray then c.note:SetTextColor(1, 0.82, 0) end
 end
