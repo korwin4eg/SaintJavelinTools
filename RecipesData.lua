@@ -30,7 +30,7 @@ R.PROFS = {
     { id = 202, name = "Engineering",    icon = 136243, en = "Engineering" },
     { id = 165, name = "Leatherworking", icon = 133611, en = "Leatherworking" },
     { id = 197, name = "Tailoring",      icon = 136249, en = "Tailoring" },
-    { id = 186, name = "Mining",         icon = 136248, en = "Mining", alt = { "Smelting" } },
+    { id = 186, name = "Mining",         icon = 136248, en = "Mining", alt = { "Smelting" }, spell = "Smelting" },
     { id = 185, name = "Cooking",        icon = 133971, en = "Cooking" },
     { id = 129, name = "First Aid",      icon = 135966, en = "First Aid" },
 }
@@ -413,6 +413,9 @@ local function scan(kind)
         end
     end
     if not next(keys) then return end
+    local count = 0
+    for _ in pairs(keys) do count = count + 1 end
+    R.Scanned(kind, prof, count)
 
     -- a search filter in the window can hide recipes: add to what we knew instead of replacing,
     -- unless the skill dropped (the profession was unlearned and learned again)
@@ -433,6 +436,62 @@ local function scan(kind)
     R.SendEntry(e, 0)
     changed()
 end
+
+-- ---------------------------------------------------------------------------
+-- the "scan" buttons: they open a profession window; the scan closes it again
+-- ---------------------------------------------------------------------------
+
+-- the spell that opens a profession's window (game data: English)
+function R.ProfSpell(id)
+    local p = R.PROF[id]
+    return p and (p.spell or p.en) or nil
+end
+
+local autoClose = {}            -- [prof id] = GetTime() when a scan button opened its window
+R.newRecipes = false            -- a recipe was learned since the last scan
+
+function R.ExpectScan(id)
+    autoClose[id] = GetTime()
+end
+
+function R.Scanned(kind, prof, count)
+    R.newRecipes = false
+    local t = autoClose[prof]
+    if not t or GetTime() - t > 8 then return end
+    autoClose[prof] = nil
+    ns.Print(("%s: просканувано, рецептів — %d."):format(R.PROF[prof].name, count))
+    C_Timer.After(0.2, function()
+        if kind == "craft" then
+            if CloseCraft then CloseCraft() end
+        elseif C_TradeSkillUI and C_TradeSkillUI.CloseTradeSkill then
+            C_TradeSkillUI.CloseTradeSkill()
+        elseif CloseTradeSkill then
+            CloseTradeSkill()
+        end
+    end)
+end
+
+-- a new recipe learned: the window has to be opened (or the button pressed) to see it
+local function learnedPattern(fmt)
+    if type(fmt) ~= "string" then return nil end
+    return "^" .. fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$"
+end
+local LEARN_RECIPE = learnedPattern(ERR_LEARN_RECIPE_S)
+ns.On("CHAT_MSG_SYSTEM", function(_, msg)
+    if not LEARN_RECIPE or type(msg) ~= "string" or ns.Secret(msg) then return end
+    if msg:match(LEARN_RECIPE) and ns.IsMember() then
+        if not R.newRecipes then
+            R.newRecipes = true
+            ns.Print("новий рецепт! Натисни кнопку професії в вкладці Рецепти (рядок "Сканувати") або відкрий її вікно, щоб гільдія його побачила.")
+        end
+        changed()
+    end
+end)
+ns.On("NEW_RECIPE_LEARNED", function()
+    if not ns.IsMember() then return end
+    R.newRecipes = true
+    changed()
+end)
 
 local scanTimer = {}
 local function queueScan(kind)

@@ -197,7 +197,7 @@ local function buildLeft(p)
 
     local box = CreateFrame("Frame", nil, left, "WowScrollBoxList")
     box:SetPoint("TOPLEFT", 0, -92)
-    box:SetPoint("BOTTOMRIGHT", -14, 52)
+    box:SetPoint("BOTTOMRIGHT", -14, 78)
     local bar = CreateFrame("EventFrame", nil, left, "MinimalScrollBar")
     bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 4, 0)
     bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 4, 0)
@@ -220,8 +220,65 @@ local function buildLeft(p)
     foot:SetJustifyH("LEFT")
     foot:SetJustifyV("BOTTOM")
     page.foot = foot
+
+    -- one button per learned crafting profession: opens its window for a scan
+    local strip = CreateFrame("Frame", nil, left)
+    strip:SetPoint("BOTTOMLEFT", foot, "TOPLEFT", 0, 4)
+    strip:SetPoint("BOTTOMRIGHT", foot, "TOPRIGHT", 0, 4)
+    strip:SetHeight(20)
+    strip.label = strip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    strip.label:SetPoint("LEFT", 0, 0)
+    strip.label:SetText("Сканувати:")
+    strip.buttons = {}
+    page.scanStrip = strip
     return left
 end
+
+-- secure buttons: created and changed only out of combat
+local pendingStrip = false
+function UI.RefreshScanStrip()
+    local strip = page and page.scanStrip
+    if not strip then return end
+    if InCombatLockdown() then pendingStrip = true return end
+    pendingStrip = false
+    local ids = R.MyLearned()
+    local x = strip.label:GetStringWidth() + 8
+    for i, id in ipairs(ids) do
+        local b = strip.buttons[i]
+        if not b then
+            b = ns.UI.Button(strip, "", 60, 20, nil, "SecureActionButtonTemplate")
+            b:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
+            b:SetAttribute("type", "spell")
+            b:HookScript("PreClick", function(self) if self.prof then R.ExpectScan(self.prof) end end)
+            b:HookScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine("Сканувати " .. (R.PROF[self.prof] and R.PROF[self.prof].name or ""))
+                GameTooltip:AddLine("Відкриває вікно професії, оновлює твої рецепти в базі гільдії й закриває вікно.", 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            b:HookScript("OnLeave", GameTooltip_Hide)
+            strip.buttons[i] = b
+        end
+        b.prof = id
+        b:SetAttribute("spell", R.ProfSpell(id))
+        b:SetText(R.PROF[id].name)
+        local w = (b:GetFontString() and b:GetFontString():GetStringWidth() or 60) + 16
+        b:SetWidth(w)
+        b:ClearAllPoints()
+        b:SetPoint("LEFT", strip, "LEFT", x, 0)
+        if b.SetSelected then b:SetSelected(R.newRecipes) end
+        b:Show()
+        x = x + w + 6
+    end
+    for i = #ids + 1, #strip.buttons do strip.buttons[i]:Hide() end
+    strip:SetShown(#ids > 0)
+end
+ns.On("PLAYER_REGEN_ENABLED", function()
+    if pendingStrip then UI.RefreshScanStrip() end
+end)
+ns.On("SKILL_LINES_CHANGED", function()
+    if page and page:IsVisible() then UI.RefreshScanStrip() end
+end)
 
 function UI.RefreshList()
     if not page then return end
@@ -329,6 +386,7 @@ function UI.RefreshList()
             R.FojjiDataAvailable() and ", склад рецептів — з його бази" or "")
     end
     page.foot:SetText(table.concat(lines, "\n"))
+    UI.RefreshScanStrip()
 end
 
 -- ---------------------------------------------------------------------------

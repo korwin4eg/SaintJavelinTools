@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Recipes: a "Сканувати" row with a button for each learned crafting profession; it opens the profession window, updates your recipes in the guild book and closes the window. Learning a new recipe brings a chat notice and highlights the buttons until the next scan.
 - Window scale slider ("Масштаб") in the title bar next to "Оновити": 70–150% in 5% steps for all the addon's windows, kept between sessions; mouse wheel steps it, right click resets to 100%, and /sjt reset resets it too.
 - Recipes: a one-time chat reminder for each learned crafting profession whose window has not been opened yet, so its recipes reach the guild; the recipes footer lists those professions too.
 - Recipes: the empty BiS tab now says that BiS lists start working once FojjiCore (with its FojjiCore_BiS module) is installed; the other tabs work without it.

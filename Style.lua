@@ -81,8 +81,8 @@ local function paintButton(b)
 end
 
 -- a flat button; kind "primary" is filled with the guild blue
-function UI.Button(parent, text, w, h, kind)
-    local b = CreateFrame("Button", nil, parent)
+function UI.Button(parent, text, w, h, kind, template)
+    local b = CreateFrame("Button", nil, parent, template)
     b:SetSize(w or 100, h or 22)
     b.sjtFill = UI.Tex(b, "BACKGROUND", C.button)
     b.sjtFill:SetAllPoints()
