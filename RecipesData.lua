@@ -482,7 +482,7 @@ ns.On("CHAT_MSG_SYSTEM", function(_, msg)
     if msg:match(LEARN_RECIPE) and ns.IsMember() then
         if not R.newRecipes then
             R.newRecipes = true
-            ns.Print("новий рецепт! Натисни кнопку професії в вкладці Рецепти (рядок "Сканувати") або відкрий її вікно, щоб гільдія його побачила.")
+            ns.Print("новий рецепт! Натисни кнопку професії у вкладці Рецепти (рядок Сканувати) або відкрий її вікно, щоб гільдія його побачила.")
         end
         changed()
     end
