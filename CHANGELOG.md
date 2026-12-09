@@ -1,5 +1,10 @@
 # Saint Javelin Tools
 
+## 0.6.3
+- Roster: new SJ column showing who has the addon (bright: online with it now, dim: had it before), with the addon version in the tooltip.
+- Copies of the addon announce themselves and their version in the guild addon channel; a notice appears when a guild member has a newer version.
+- Guild chat uses one font (Fira Sans, SIL Open Font License) for Latin and Cyrillic, so Ukrainian and English lines look the same.
+
 ## 0.6.2
 - New emblem: the letters SJ on a blue disc with a yellow rim.
 - Removed everything related to the game's own calendar.

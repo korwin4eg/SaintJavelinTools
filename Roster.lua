@@ -3,6 +3,8 @@ local _, ns = ...
 local ROW_HEIGHT = 20
 local COLUMNS = {
     { key = "name",  label = "Ім'я",      width = 150 },
+    { key = "sj",    label = "SJ",        width = 36, justify = "CENTER",
+      tip = "Saint Javelin Tools: яскрава емблема — гравець зараз у грі з аддоном, тьмяна — аддон у нього був" },
     { key = "level", label = "Рів.",      width = 40, justify = "CENTER" },
     { key = "class", label = "Клас",      width = 80 },
     { key = "rank",  label = "Звання",    width = 110 },
@@ -68,6 +70,8 @@ function R.Fetch()
                 status = tonumber(status) or 0,
             }
             local e = list[#list]
+            e.sj = ns.Comm and ns.Comm.AddonState(name) or 0
+            if e.sj == 2 and not e.online then e.sj = 1 end
             local D = ns.EventsData
             if D then
                 e.main, e.second = D.GetMemberSpecs(name)
@@ -96,6 +100,7 @@ local SORTS = {
         return nil
     end,
     name  = function(a, b) if a.name ~= b.name then return a.name < b.name end end,
+    sj    = function(a, b) if a.sj ~= b.sj then return a.sj > b.sj end end,
     level = function(a, b) if a.level ~= b.level then return a.level < b.level end end,
     class = function(a, b) if a.classLocal ~= b.classLocal then return a.classLocal < b.classLocal end end,
     rank  = function(a, b) if a.rankIndex ~= b.rankIndex then return a.rankIndex < b.rankIndex end end,
@@ -147,6 +152,11 @@ local function rowOnEnter(row)
     GameTooltip:AddLine(ns.ColorName(d.name, d.classFile))
     GameTooltip:AddLine(("%d рівень, %s"):format(d.level, d.classLocal), 1, 1, 1)
     GameTooltip:AddLine("Звання: " .. d.rank, 1, 1, 1)
+    if (d.sj or 0) > 0 then
+        local v = ns.Comm.AddonVersion(d.full)
+        GameTooltip:AddLine("Saint Javelin Tools" .. (v and (" " .. v) or "") ..
+            (d.sj == 2 and "" or "  |cff8c8c8c(зараз не в мережі з аддоном)|r"), 1, 0.835, 0)
+    end
     GameTooltip:AddLine(d.online and ("Локація: " .. d.zone) or d.zone, 0.8, 0.8, 0.8)
     if d.mobile then GameTooltip:AddLine("У мобільному застосунку", 0.6, 0.6, 0.6) end
     if d.note ~= "" then GameTooltip:AddLine("Нотатка: " .. d.note, 1, 0.82, 0, true) end
@@ -288,6 +298,13 @@ local function setupRow(row)
     row.isSetUp = true
 end
 
+-- the addon's emblem: bright when they are online with it, dim when they have had it
+local SJ_ICON = "Interface\\AddOns\\SaintJavelinTools\\Textures\\Emblem"
+local SJ_MARK = {
+    [2] = "|T" .. SJ_ICON .. ":15:15|t",
+    [1] = "|T" .. SJ_ICON .. ":15:15:0:0:128:128:0:128:0:128:110:110:110|t",
+}
+
 local STATUS = { [1] = " |cffffd100<AFK>|r", [2] = " |cffff4040<DND>|r" }
 
 local function initRow(row, d)
@@ -302,6 +319,7 @@ local function initRow(row, d)
     else
         c.name:SetText(ns.ColorName(d.name, d.classFile) .. (STATUS[d.status] or ""))
     end
+    c.sj:SetText(SJ_MARK[d.sj] or "")
     c.level:SetText(d.level > 0 and d.level or "")
     c.class:SetText(d.classLocal)
     c.rank:SetText(d.rank)
@@ -447,6 +465,14 @@ local function build(p)
         h.text:SetJustifyH(col.justify or "LEFT")
         h.col = col
         h:SetScript("OnClick", headerOnClick)
+        if col.tip then
+            h:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(col.tip, 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            h:SetScript("OnLeave", GameTooltip_Hide)
+        end
         p.headers[i] = h
     end
 

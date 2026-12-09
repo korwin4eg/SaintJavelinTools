@@ -262,3 +262,27 @@ function UI.Heading(parent, text)
     fs:SetText(text)
     return fs
 end
+
+-- ---------------------------------------------------------------------------
+-- chat font: one font file with both Latin and Cyrillic letters.
+-- The game's chat font draws Latin and Cyrillic with two different fonts, so Ukrainian and
+-- English lines look different in size and shape; Fira Sans (SIL OFL) has both.
+-- ---------------------------------------------------------------------------
+
+UI.CHAT_FONT_FILE = "Interface\\AddOns\\SaintJavelinTools\\Fonts\\FiraSans-Regular.ttf"
+local chatFont
+
+function UI.ChatFont()
+    if chatFont then return chatFont end
+    chatFont = CreateFont("SaintJavelinToolsChatFont")
+    local _, size = ChatFontNormal:GetFont()
+    size = math.max(11, math.floor((tonumber(size) or 14) - 1 + 0.5))
+    local ok = pcall(chatFont.SetFont, chatFont, UI.CHAT_FONT_FILE, size, "")
+    if not ok or not chatFont:GetFont() then
+        chatFont:SetFontObject(ChatFontNormal)      -- the file is missing until the game restarts
+    end
+    chatFont:SetShadowOffset(1, -1)
+    chatFont:SetShadowColor(0, 0, 0, 0.9)
+    chatFont:SetJustifyH("LEFT")
+    return chatFont
+end
