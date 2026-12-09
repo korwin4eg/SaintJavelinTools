@@ -257,7 +257,7 @@ end
 local function signupOnEnter(row)
     local e = row.entry
     if not e then return end
-    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetOwner(row, "ANCHOR_CURSOR_RIGHT", 16, -8)
     GameTooltip:AddLine(ns.ColorName(ns.Short(e.name), e.classFile))
     GameTooltip:AddLine(("%s%s"):format(e.className, e.specName ~= "" and (" — " .. e.specName) or ""), 1, 1, 1)
     GameTooltip:AddLine("Роль: " .. (D.ROLE[e.s.role] and D.ROLE[e.s.role].one or "?"), 1, 1, 1)

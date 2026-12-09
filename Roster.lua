@@ -148,7 +148,7 @@ end
 local function rowOnEnter(row)
     local d = row.data
     if not d then return end
-    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetOwner(row, "ANCHOR_CURSOR_RIGHT", 16, -8)
     GameTooltip:AddLine(ns.ColorName(d.name, d.classFile))
     GameTooltip:AddLine(("%d рівень, %s"):format(d.level, d.classLocal), 1, 1, 1)
     GameTooltip:AddLine("Звання: " .. d.rank, 1, 1, 1)

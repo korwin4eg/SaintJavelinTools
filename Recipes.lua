@@ -437,7 +437,7 @@ local function initCrafterRow(row, e)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         row:SetScript("OnClick", crafterClick)
         row:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT", 16, -8)
             GameTooltip:AddLine("ЛКМ — шепнути", 1, 1, 1)
             if self.entry and self.entry.src == "m" and R.CanEditManual() then
                 GameTooltip:AddLine("ПКМ — прибрати рецепт", 0.6, 0.6, 0.6)

@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Tooltips of roster rows, event signups and recipe crafters open next to the mouse pointer instead of past the right edge of the window.
 - Roster: the SJ column shows a small blue badge with yellow "SJ" letters instead of the tiny round emblem (grey when the player is not online with the addon).
 - Recipes: a "Сканувати" row with a button for each learned crafting profession; it opens the profession window, updates your recipes in the guild book and closes the window. Learning a new recipe brings a chat notice and highlights the buttons until the next scan.
 - Window scale slider ("Масштаб") in the title bar next to "Оновити": 70–150% in 5% steps for all the addon's windows, kept between sessions; mouse wheel steps it, right click resets to 100%, and /sjt reset resets it too.
