@@ -4,6 +4,11 @@ local ADDON, ns = ...
 ns.ICON = "Interface\\Icons\\INV_Spear_04"
 ns.TITLE = "|cff4da6ffSaint Javelin|r Tools"
 
+-- The addon works only inside this guild; everyone else sees a "join the guild" button
+-- that whispers the guild master.
+ns.GUILD_NAME = "Saint Javelin"
+ns.RECRUITER = "Korwin Dru"
+
 BINDING_HEADER_SAINTJAVELINTOOLS = "Saint Javelin Tools"
 BINDING_NAME_SAINTJAVELINTOOLS_TOGGLE = "Відкрити / закрити вікно гільдії"
 
@@ -203,6 +208,7 @@ end
 -- everything the window shows, fetched again (the refresh button; also /sjt refresh)
 local lastRefresh = -100
 function ns.RefreshAll()
+    if not ns.IsMember() then return false end
     local now = GetTime()
     if now - lastRefresh < 10 then
         ns.Print(("оновлення щойно було, спробуй за %d с"):format(math.ceil(10 - (now - lastRefresh))))
@@ -217,6 +223,35 @@ function ns.RefreshAll()
     ns.Print("оновлюю дані гільдії — нове підтягнеться за кілька секунд")
     return true
 end
+
+-- ---------------------------------------------------------------------------
+-- guild membership: everything except the join panel needs it
+-- ---------------------------------------------------------------------------
+
+local function norm(s) return (tostring(s or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- the name of my guild, or nil when not in one (or the client has not told us yet)
+function ns.MyGuildName()
+    if not IsInGuild() then return nil end
+    local name = GetGuildInfo("player")
+    if type(name) ~= "string" or ns.Secret(name) or name == "" then return nil end
+    return name
+end
+
+function ns.IsMember()
+    local g = ns.MyGuildName()
+    return g ~= nil and norm(g) == norm(ns.GUILD_NAME)
+end
+
+local wasMember
+local function checkMembership()
+    local now = ns.IsMember()
+    if now ~= wasMember then
+        wasMember = now
+        ns.Fire("MEMBERSHIP_CHANGED", now)
+    end
+end
+ns.CheckMembership = checkMembership
 
 -- tiny internal callbacks between modules
 local listeners = {}
@@ -328,4 +363,8 @@ SlashCmdList.SAINTJAVELINTOOLS = function(msg)
     else
         ns.Print("/sjt — вікно гільдії; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt reset — скинути позицію")
     end
+end
+
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE" }) do
+    ns.On(ev, function() C_Timer.After(0.5, ns.CheckMembership) end)
 end

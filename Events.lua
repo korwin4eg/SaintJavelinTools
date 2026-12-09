@@ -465,6 +465,27 @@ local function buildRight(p)
         local ev = D.Get(sel.id)
         if ev then StaticPopup_Show("SAINTJAVELINTOOLS_DELETE_EVENT", ev.title, nil, ev.id) end
     end)
+    b.announce = ns.UI.Button(b)
+    b.announce:SetSize(100, 22)
+    b.announce:SetPoint("TOPRIGHT", b.del, "BOTTOMRIGHT", 0, -4)
+    b.announce:SetText("Оголошення")
+    b.announce:SetMotionScriptsWhileDisabled(true)
+    b.announce:SetScript("OnClick", function(self)
+        local ev = D.Get(sel.id)
+        if ev then UI.Announce(ev) end
+        UI.RefreshDetails()
+    end)
+    b.announce:SetScript("OnEnter", function(self)
+        local ev = D.Get(sel.id)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Оголосити подію в гільд-чаті")
+        if ev then GameTooltip:AddLine(UI.AnnounceText(ev), 1, 1, 1, true) end
+        if not self:IsEnabled() then
+            GameTooltip:AddLine(ev and ev.start < ns.Now() and "Подія вже минула" or "Щойно оголошено, зачекай трохи", 1, 0.3, 0.3)
+        end
+        GameTooltip:Show()
+    end)
+    b.announce:SetScript("OnLeave", GameTooltip_Hide)
 
     local sep = b:CreateTexture(nil, "ARTWORK")
     sep:SetColorTexture(1, 0.82, 0, 0.25)
@@ -663,6 +684,8 @@ function UI.RefreshDetails()
     b.desc:SetText(ev.desc or "")
     b.edit:SetShown(officer)
     b.del:SetShown(officer)
+    b.announce:SetShown(officer)
+    b.announce:SetEnabled(ev.start >= ns.Now() and not UI.AnnouncedRecently(ev))
 
     -- my choices: from my signup, or from my current spec
     local mine = me and ev.signups[me]
@@ -927,6 +950,33 @@ function UI.SaveDialog()
     sel.day = Cal.DayKey(start)
     if page then page.cal:Select(sel.day) end
     UI.Refresh()
+end
+
+-- ---------------------------------------------------------------------------
+-- announcement in guild chat (officers)
+-- ---------------------------------------------------------------------------
+
+local ANNOUNCE_GAP = 60          -- seconds before the same event can be announced again
+local announced = {}             -- [event id] = GetTime() of the last announcement
+
+function UI.AnnounceText(ev)
+    local d = date("*t", ev.start)
+    local title = ns.Clean(ev.title or "", 48):gsub('"', "'")
+    return ('Створено подію "%s" на %s, %s о %s. Перевірте події в аддоні SJT!'):format(
+        title, Cal.WEEKDAYS_SHORT[d.wday], date("%d.%m", ev.start), date("%H:%M", ev.start))
+end
+
+function UI.AnnouncedRecently(ev)
+    local t = announced[ev.id]
+    return t ~= nil and GetTime() - t < ANNOUNCE_GAP
+end
+
+function UI.Announce(ev)
+    if not D.IAmOfficer() then return end
+    if ev.start < ns.Now() or UI.AnnouncedRecently(ev) then return end
+    announced[ev.id] = GetTime()
+    ns.SendChat(UI.AnnounceText(ev), "GUILD")
+    C_Timer.After(ANNOUNCE_GAP + 0.5, function() UI.RefreshDetails() end)
 end
 
 StaticPopupDialogs["SAINTJAVELINTOOLS_DELETE_EVENT"] = {

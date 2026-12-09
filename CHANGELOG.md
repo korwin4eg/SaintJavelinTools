@@ -1,5 +1,9 @@
 # Saint Javelin Tools
 
+## Unreleased
+- The addon works only for members of the Saint Javelin guild. Everyone else sees a single "join the guild" button that whispers Korwin Dru; data exchange, chat history and reminders are off for them.
+- Events: officers get an "Оголошення" button that posts the event name, date and time in guild chat.
+
 ## 0.6.3
 - Roster: new SJ column showing who has the addon (bright: online with it now, dim: had it before), with the addon version in the tooltip.
 - Copies of the addon announce themselves and their version in the guild addon channel; a notice appears when a guild member has a newer version.

@@ -802,7 +802,7 @@ local function remind(ev, mine)
 end
 
 local function checkReminders()
-    if ns.db.remind == false then return end
+    if ns.db.remind == false or not ns.IsMember() then return end
     local me = ns.Me()
     if not me then return end
     ns.db.reminded = ns.db.reminded or {}

@@ -90,7 +90,7 @@ end
 
 local function onMessage(event, text, author, _, _, _, _, _, _, _, _, _, guid)
     local chatType = EVENTS[event]
-    if not chatType then return end
+    if not chatType or not ns.IsMember() then return end
 
     if ns.Secret(text) or ns.Secret(author) then
         -- the game hides some chat during boss fights; it cannot be stored, but it can be shown

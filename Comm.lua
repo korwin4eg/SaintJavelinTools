@@ -55,7 +55,7 @@ end
 -- key: a message with the same key still waiting in the queue is replaced
 function Comm.Send(text, key)
     if type(text) ~= "string" or #text > 250 then return false end
-    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) or not IsInGuild() or inBattleground() then return false end
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) or not ns.IsMember() or inBattleground() then return false end
     if key then
         for i = #queue, 1, -1 do
             if queue[i].key == key then table.remove(queue, i) end
@@ -79,7 +79,7 @@ ns.OnLoad(function()
 end)
 
 ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender)
-    if prefix ~= PREFIX or channel ~= "GUILD" then return end
+    if prefix ~= PREFIX or channel ~= "GUILD" or not ns.IsMember() then return end
     if ns.Secret(text) or ns.Secret(sender) or type(text) ~= "string" or type(sender) ~= "string" then return end
     sender = ns.Canon(sender)
     if not sender or ns.SameChar(sender, ns.Me()) then return end    -- our own messages come back too

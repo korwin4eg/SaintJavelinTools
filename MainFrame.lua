@@ -120,8 +120,101 @@ function ns.SetTabBadge(index, count)
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- not in the guild: only a "join the guild" panel
+-- ---------------------------------------------------------------------------
+
+local function joinMessage()
+    local name = ns.Me() or UnitName("player") or ""
+    local level = UnitLevel("player") or 0
+    local class = UnitClass("player") or ""
+    return ("Привіт! Хочу вступити до гільдії %s. %s, %d рівень, %s."):format(ns.GUILD_NAME, name, level, class)
+end
+
+local function buildJoinPanel(f)
+    local p = CreateFrame("Frame", nil, f.content)
+    p:SetAllPoints()
+    p:Hide()
+
+    local box = CreateFrame("Frame", nil, p)
+    box:SetSize(460, 330)
+    box:SetPoint("CENTER", 0, 10)
+
+    local logo = box:CreateTexture(nil, "ARTWORK")
+    logo:SetSize(120, 120)
+    logo:SetPoint("TOP", 0, 0)
+    if ns.Emblem and ns.Emblem.PATH then logo:SetTexture(ns.Emblem.PATH) else logo:SetTexture(ns.ICON) end
+
+    local title = box:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    title:SetPoint("TOP", logo, "BOTTOM", 0, -14)
+    title:SetText(ns.GUILD_NAME)
+
+    local text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    text:SetPoint("TOP", title, "BOTTOM", 0, -12)
+    text:SetWidth(440)
+    text:SetJustifyH("CENTER")
+    text:SetSpacing(3)
+    p.text = text
+
+    local btn = ns.UI.Button(box, "Хочу вступити до гільдії", 240, 30)
+    btn:SetPoint("TOP", text, "BOTTOM", 0, -18)
+    btn:SetScript("OnClick", function(self)
+        local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+        if not send then return end
+        send(joinMessage(), "WHISPER", nil, ns.RECRUITER)
+        p.note:SetText("Повідомлення надіслано |cffffd100" .. ns.RECRUITER .. "|r. Чекай на відповідь у грі.")
+        self:Disable()
+        C_Timer.After(60, function() self:Enable() end)
+    end)
+    btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Приватне повідомлення для " .. ns.RECRUITER)
+        GameTooltip:AddLine(joinMessage(), 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", GameTooltip_Hide)
+    p.button = btn
+
+    local note = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    note:SetPoint("TOP", btn, "BOTTOM", 0, -10)
+    note:SetWidth(440)
+    note:SetJustifyH("CENTER")
+    p.note = note
+    return p
+end
+
+-- show the pages for members and the join panel for everyone else
+function ns.ApplyGate()
+    local f = ns.frame
+    if not f then return end
+    local member = ns.IsMember()
+    for _, tab in ipairs(f.Tabs) do tab:SetShown(member) end
+    f.refresh:SetShown(member)
+    if member then
+        f.join:Hide()
+        return true
+    end
+    for _, page in pairs(f.pages) do page:Hide() end
+    local other = ns.MyGuildName()
+    if other then
+        f.join.text:SetText(("Цей аддон працює лише для гільдії %s.\n\nЗараз ти в гільдії |cffffd100%s|r. " ..
+            "Щоб вступити до %s, спершу треба вийти з неї."):format(ns.GUILD_NAME, other, ns.GUILD_NAME))
+    else
+        f.join.text:SetText(("Цей аддон працює лише для гільдії %s.\n\n" ..
+            "Хочеш до нас? Натисни кнопку, і %s отримає від тебе приватне повідомлення."):format(ns.GUILD_NAME, ns.RECRUITER))
+    end
+    if f.SetTitle then f:SetTitle(ns.TITLE) elseif f.TitleText then f.TitleText:SetText(ns.TITLE) end
+    f.join:Show()
+    return false
+end
+
+ns.Listen("MEMBERSHIP_CHANGED", function()
+    if ns.frame and ns.frame:IsShown() then ns.Show() end
+end)
+
 function ns.SelectTab(index)
     local f = ns.CreateMainFrame()
+    if not ns.ApplyGate() then return end
     if not ns.pages[index] then index = 1 end
     ns.db.tab = index
     for i, tab in ipairs(f.Tabs) do
@@ -233,6 +326,8 @@ function ns.CreateMainFrame()
             if def.onHide then page:SetScript("OnHide", def.onHide) end
         end
     end
+
+    f.join = buildJoinPanel(f)
 
     f:SetScript("OnShow", function()
         PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_OPEN or 839)
