@@ -1,6 +1,8 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
 	<!-- Not inheriting MapCanvasPinTemplate: it lives in Blizzard_MapCanvas, which loads after
-	     this addon. The base pin methods are mixed in by Map.lua once the map code is loaded. -->
+	     this addon. The base pin methods are mixed in by Map.lua once the map code is loaded.
+	     No OnEnter/OnLeave here: the map canvas hooks OnMouseEnter/OnMouseLeave itself and asserts
+	     that a new pin has no such scripts. -->
 	<Frame name="SaintJavelinToolsMapPinTemplate" mixin="SaintJavelinToolsMapPinMixin" virtual="true">
 		<Size x="14" y="14"/>
 		<Layers>
@@ -10,8 +12,6 @@
 		</Layers>
 		<Scripts>
 			<OnLoad method="OnLoad"/>
-			<OnEnter method="OnMouseEnter"/>
-			<OnLeave method="OnMouseLeave"/>
 		</Scripts>
 	</Frame>
 </Ui>

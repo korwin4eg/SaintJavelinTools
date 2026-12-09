@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Fixed "Blizzard_MapCanvas.lua:309: assertion failed" when guild members are shown on the world map: the pin template no longer sets its own OnEnter/OnLeave scripts, which the map canvas adds itself.
+
 ## 0.6.4
 - The addon works only for members of the Saint Javelin guild. Everyone else sees a single "join the guild" button that whispers Korwin Dru; data exchange, chat history and reminders are off for them.
 - Events: officers get an "Оголошення" button that posts the event name, date and time in guild chat.
