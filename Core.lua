@@ -105,6 +105,33 @@ function ns.Invite(name)
     end
 end
 
+-- is this character in my party or raid?
+function ns.InMyGroup(name)
+    if not name or not IsInGroup or not IsInGroup() then return false end
+    local prefix, n = "party", GetNumSubgroupMembers and GetNumSubgroupMembers() or 0
+    if IsInRaid and IsInRaid() then prefix, n = "raid", GetNumGroupMembers() end
+    for i = 1, n do
+        local a, b = UnitName(prefix .. i)
+        if type(a) == "string" and not ns.Secret(a) then
+            local full = (type(b) == "string" and b ~= "" and not ns.Secret(b)) and (a .. " " .. b) or a
+            if ns.SameChar(full, name) or ns.SameChar(a, name) then return true end
+        end
+    end
+    return false
+end
+
+-- invite to the group; a full party becomes a raid first when I lead it
+function ns.InviteToGroup(name)
+    if not name then return end
+    if IsInGroup and IsInGroup() and not (IsInRaid and IsInRaid())
+        and (GetNumGroupMembers and GetNumGroupMembers() or 0) >= 5
+        and UnitIsGroupLeader and UnitIsGroupLeader("player") then
+        if C_PartyInfo and C_PartyInfo.ConvertToRaid then C_PartyInfo.ConvertToRaid()
+        elseif ConvertToRaid then ConvertToRaid() end
+    end
+    ns.Invite(name)
+end
+
 function ns.SendChat(text, chatType)
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
     if send then send(text, chatType or "GUILD") end

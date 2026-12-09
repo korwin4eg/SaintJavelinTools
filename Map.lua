@@ -82,19 +82,7 @@ ns.Comm.On("P", function(sender, p)
 end)
 
 -- people in my party/raid already have the game's own dots
-local function inMyGroup(name)
-    if not IsInGroup or not IsInGroup() then return false end
-    local prefix, n = "party", GetNumSubgroupMembers and GetNumSubgroupMembers() or 0
-    if IsInRaid and IsInRaid() then prefix, n = "raid", GetNumGroupMembers() end
-    for i = 1, n do
-        local a, b = UnitName(prefix .. i)
-        if type(a) == "string" and not ns.Secret(a) then
-            local full = (type(b) == "string" and b ~= "" and not ns.Secret(b)) and (a .. " " .. b) or a
-            if ns.SameChar(full, name) or ns.SameChar(a, name) then return true end
-        end
-    end
-    return false
-end
+local inMyGroup = function(name) return ns.InMyGroup(name) end
 
 -- a position on the map being looked at (zone positions also show on their continent)
 local function project(p, mapID)

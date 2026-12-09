@@ -129,7 +129,7 @@ local function members_()
             local name, _, rankIndex, _, _, _, _, _, online, _, classFile, _, _, mobile = GetGuildRosterInfo(i)
             if type(name) == "string" and not ns.Secret(name) then
                 local key = ns.Canon(name)
-                if key then t[key] = { rank = rankIndex, class = classFile, online = (online and not mobile) and true or false } end
+                if key then t[key] = { full = name, rank = rankIndex, class = classFile, online = (online and not mobile) and true or false } end
             end
         end
     end

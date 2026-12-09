@@ -231,8 +231,11 @@ local function signupMenu(row)
     local officer = D.IAmOfficer()
     MenuUtil.CreateContextMenu(row, function(_, root)
         root:CreateTitle(ns.ColorName(ns.Short(e.name), e.classFile))
-        if e.name ~= ns.Me() then
+        if not ns.SameChar(e.name, ns.Me()) then
             root:CreateButton("Шепнути", function() ns.Whisper(e.name) end)
+            local state = UI.InviteState(e.name)
+            local inv = root:CreateButton("Запросити в групу", function() UI.InviteSignup(e.name) end)
+            if state ~= "ok" and inv.SetEnabled then inv:SetEnabled(false) end
         end
         if officer then
             local st = root:CreateButton("Статус")
@@ -277,9 +280,27 @@ local function initSignupRow(row, e)
         row.spec:SetSize(14, 14)
         row.spec:SetPoint("LEFT", 6, 0)
         row.spec:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        row.inv = ns.UI.Button(row, "Inv", 30, 15)
+        row.inv:SetPoint("RIGHT", 0, 0)
+        row.inv:SetMotionScriptsWhileDisabled(true)
+        row.inv:SetScript("OnClick", function(self)
+            if row.entry then UI.InviteSignup(row.entry.name) end
+        end)
+        row.inv:SetScript("OnEnter", function(self)
+            local e = row.entry
+            if not e then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Запросити в групу: " .. ns.ColorName(ns.Short(e.name), e.classFile))
+            local state = UI.InviteState(e.name)
+            if state == "group" then GameTooltip:AddLine("Уже в твоїй групі", 0.6, 0.6, 0.6)
+            elseif state == "offline" then GameTooltip:AddLine("Не в мережі", 1, 0.3, 0.3)
+            else GameTooltip:AddLine("Повна група стане рейдом, якщо ти лідер", 0.6, 0.6, 0.6, true) end
+            GameTooltip:Show()
+        end)
+        row.inv:SetScript("OnLeave", GameTooltip_Hide)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.name:SetPoint("LEFT", row.spec, "RIGHT", 4, 0)
-        row.name:SetPoint("RIGHT", -2, 0)
+        row.name:SetPoint("RIGHT", row.inv, "LEFT", -4, 0)
         row.name:SetJustifyH("LEFT")
         row.name:SetWordWrap(false)
         row:RegisterForClicks("RightButtonUp")
@@ -295,6 +316,9 @@ local function initSignupRow(row, e)
     local name = ns.ColorName(ns.Short(e.name), e.classFile)
     if e.s.status ~= "Y" then name = name .. " " .. statusText(e.s.status, "(" .. D.STATUS[e.s.status].label .. ")") end
     row.name:SetText(name)
+    local mine = ns.SameChar(e.name, ns.Me())
+    row.inv:SetShown(not mine)
+    row.inv:SetEnabled(not mine and UI.InviteState(e.name) == "ok")
 end
 
 local function roleButton(parent, role, onClick)
@@ -951,6 +975,28 @@ function UI.SaveDialog()
     if page then page.cal:Select(sel.day) end
     UI.Refresh()
 end
+
+-- ---------------------------------------------------------------------------
+-- group invites from the signup lists
+-- ---------------------------------------------------------------------------
+
+-- "ok", "group" (already with me) or "offline"
+function UI.InviteState(name)
+    if ns.InMyGroup(name) then return "group" end
+    local m = D.Member(name)
+    if m and not m.online then return "offline" end
+    return "ok"
+end
+
+function UI.InviteSignup(name)
+    if UI.InviteState(name) ~= "ok" then return end
+    local m = D.Member(name)
+    ns.InviteToGroup(m and m.full or name)
+end
+
+ns.On("GROUP_ROSTER_UPDATE", function()
+    if page and page:IsVisible() then UI.RefreshDetails() end
+end)
 
 -- ---------------------------------------------------------------------------
 -- announcement in guild chat (officers)
