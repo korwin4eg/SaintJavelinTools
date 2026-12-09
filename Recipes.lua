@@ -236,6 +236,17 @@ end
 
 -- secure buttons: created and changed only out of combat
 local pendingStrip = false
+local stripFailed = false
+-- the scan row must never break the list or the details: errors go to the error handler once
+function UI.SafeRefreshScanStrip()
+    if stripFailed then return end
+    local ok, err = pcall(UI.RefreshScanStrip)
+    if not ok then
+        stripFailed = true
+        if page and page.scanStrip then pcall(page.scanStrip.Hide, page.scanStrip) end
+        geterrorhandler()("SaintJavelinTools scan buttons: " .. tostring(err))
+    end
+end
 function UI.RefreshScanStrip()
     local strip = page and page.scanStrip
     if not strip then return end
@@ -274,10 +285,10 @@ function UI.RefreshScanStrip()
     strip:SetShown(#ids > 0)
 end
 ns.On("PLAYER_REGEN_ENABLED", function()
-    if pendingStrip then UI.RefreshScanStrip() end
+    if pendingStrip then UI.SafeRefreshScanStrip() end
 end)
 ns.On("SKILL_LINES_CHANGED", function()
-    if page and page:IsVisible() then UI.RefreshScanStrip() end
+    if page and page:IsVisible() then UI.SafeRefreshScanStrip() end
 end)
 
 function UI.RefreshList()
@@ -386,7 +397,7 @@ function UI.RefreshList()
             R.FojjiDataAvailable() and ", склад рецептів — з його бази" or "")
     end
     page.foot:SetText(table.concat(lines, "\n"))
-    UI.RefreshScanStrip()
+    UI.SafeRefreshScanStrip()
 end
 
 -- ---------------------------------------------------------------------------
