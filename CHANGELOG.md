@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Narrow buttons (close "X", "-", "+", "Inv") center their text without side insets, so it is no longer cut to ".." at some window scales.
 - Tooltips of roster rows, event signups and recipe crafters open next to the mouse pointer instead of past the right edge of the window.
 - Roster: the SJ column shows a small blue badge with yellow "SJ" letters instead of the tiny round emblem (grey when the player is not online with the addon).
 - Recipes: a "Сканувати" row with a button for each learned crafting profession; it opens the profession window, updates your recipes in the guild book and closes the window. Learning a new recipe brings a chat notice and highlights the buttons until the next scan.

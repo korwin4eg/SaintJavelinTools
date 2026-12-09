@@ -90,14 +90,28 @@ function UI.Button(parent, text, w, h, kind, template)
     local hl = UI.Tex(b, "HIGHLIGHT", C.hover)
     hl:SetAllPoints()
     local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("LEFT", 6, 0)
-    fs:SetPoint("RIGHT", -6, 0)
     fs:SetWordWrap(false)
+    -- narrow buttons ("X", "-", "+", "Inv"): no side insets, or the text gets cut to ".."
+    local function placeText(self)
+        local narrow = (self:GetWidth() or 0) <= 40
+        if narrow == self.sjtNarrow then return end
+        self.sjtNarrow = narrow
+        fs:ClearAllPoints()
+        if narrow then
+            fs:SetPoint("CENTER", 0, 0)
+            fs:SetWidth(0)
+        else
+            fs:SetPoint("LEFT", 6, 0)
+            fs:SetPoint("RIGHT", -6, 0)
+        end
+    end
     b:SetFontString(fs)
     b:SetNormalFontObject("GameFontHighlightSmall")
     b:SetHighlightFontObject("GameFontHighlightSmall")
     b:SetDisabledFontObject("GameFontDisableSmall")
     b:SetPushedTextOffset(0, -1)
+    placeText(b)
+    b:HookScript("OnSizeChanged", placeText)
     b.sjtPrimary = kind == "primary"
     if text then b:SetText(text) end
     -- "selected" look for tabs and chosen options; the old LockHighlight calls map onto it
