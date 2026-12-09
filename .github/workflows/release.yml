@@ -47,20 +47,17 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
-            if [ "$(git rev-list -n1 "$version")" != "$(git rev-parse HEAD)" ]; then
-              echo "Tag $version points to another commit; bump the version in CHANGELOG.md"
-              echo "release=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "Tag $version exists but has no release yet: releasing it"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$version" -m "Saint Javelin Tools $version"
-            git push origin "$version"
-            echo "Tagged $version"
+            # tagged by an earlier run that did not release: move the tag to this commit
+            echo "Tag $version exists but has no release yet: moving it to this commit"
+            git push origin ":refs/tags/$version"
+            git tag -d "$version"
           fi
+          git tag -a "$version" -m "Saint Javelin Tools $version"
+          git push origin "$version"
+          echo "Tagged $version"
           echo "release=true" >> "$GITHUB_OUTPUT"
 
       # v2.7.0 or newer: older packager versions file Interface 16001 under retail
