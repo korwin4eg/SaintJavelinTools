@@ -190,6 +190,7 @@ function ns.ApplyGate()
     local member = ns.IsMember()
     for _, tab in ipairs(f.Tabs) do tab:SetShown(member) end
     f.refresh:SetShown(member)
+    if f.scaleBox then f.scaleBox:SetShown(member) end
     if member then
         f.join:Hide()
         return true
@@ -312,6 +313,43 @@ function ns.CreateMainFrame()
     end)
     refresh:SetScript("OnLeave", GameTooltip_Hide)
     f.refresh = refresh
+
+    -- scale of the addon's windows (title bar, left of "Оновити")
+    local scaleBox = CreateFrame("Frame", nil, f.TitleBar)
+    scaleBox:SetSize(220, 20)
+    scaleBox:SetPoint("RIGHT", refresh, "LEFT", -12, 0)
+    local scaleLabel = scaleBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    scaleLabel:SetPoint("LEFT", 0, 0)
+    scaleLabel:SetText("Масштаб")
+    scaleLabel:SetTextColor(0.62, 0.64, 0.68)
+    local scaleValue = scaleBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    scaleValue:SetPoint("RIGHT", 0, 0)
+    scaleValue:SetWidth(38)
+    scaleValue:SetJustifyH("RIGHT")
+    local slider = ns.UI.Slider(scaleBox, 110, ns.UI.SCALE_MIN, ns.UI.SCALE_MAX, ns.UI.SCALE_STEP)
+    slider:SetPoint("RIGHT", scaleValue, "LEFT", -8, 0)
+    slider.default = 1
+    local function showValue(v) scaleValue:SetText(("%d%%"):format(math.floor(v * 100 + 0.5))) end
+    slider:SetValue(ns.UI.Scale())
+    showValue(ns.UI.Scale())
+    slider:HookScript("OnValueChanged", function(self, v) showValue(v) end)
+    -- applied when the handle is let go: the slider itself scales with the window
+    function slider:OnCommit(v)
+        if math.abs(v - ns.UI.Scale()) > 0.001 then ns.UI.SetScale(v) end
+    end
+    slider:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Масштаб вікон аддону")
+        GameTooltip:AddLine("Тягни або крути коліщатко миші", 1, 1, 1)
+        GameTooltip:AddLine("ПКМ — 100%", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    slider:HookScript("OnLeave", GameTooltip_Hide)
+    ns.Listen("SCALE_CHANGED", function(v)
+        if math.abs(slider:GetValue() - v) > 0.001 then slider:SetValue(v) end
+        showValue(v)
+    end)
+    f.scaleBox = scaleBox
 
     f.pages = {}
     for i in ipairs(TABS) do

@@ -190,9 +190,13 @@ end
 local TITLE_H = 28
 
 -- a movable window with a title bar; f.Inset is the area for content, f:SetTitle(text)
+UI.windows = {}
+
 function UI.Window(name, parent, w, h, opts)
     opts = opts or {}
     local f = CreateFrame("Frame", name, parent or UIParent)
+    UI.windows[#UI.windows + 1] = f
+    f:SetScale(UI.Scale())
     f:SetSize(w or 400, h or 300)
     f:SetFrameStrata(opts.strata or "HIGH")
     f:SetToplevel(true)
@@ -285,4 +289,87 @@ function UI.ChatFont()
     chatFont:SetShadowColor(0, 0, 0, 0.9)
     chatFont:SetJustifyH("LEFT")
     return chatFont
+end
+
+-- ---------------------------------------------------------------------------
+-- scale of all the addon's windows
+-- ---------------------------------------------------------------------------
+
+UI.SCALE_MIN, UI.SCALE_MAX, UI.SCALE_STEP = 0.7, 1.5, 0.05
+
+function UI.Scale()
+    local v = tonumber(ns.db and ns.db.scale) or 1
+    return math.min(UI.SCALE_MAX, math.max(UI.SCALE_MIN, v))
+end
+
+-- set the scale of every window, keeping each window's top-left corner where it is on screen
+function UI.SetScale(v)
+    v = math.min(UI.SCALE_MAX, math.max(UI.SCALE_MIN, math.floor(v / UI.SCALE_STEP + 0.5) * UI.SCALE_STEP))
+    ns.db.scale = v
+    for _, f in ipairs(UI.windows) do
+        if f:GetScale() ~= v then
+            local left, top = f:GetLeft(), f:GetTop()
+            local old = f:GetScale()
+            f:SetScale(v)
+            if left and top then
+                f:ClearAllPoints()
+                f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left * old / v, top * old / v)
+            end
+            if f.OnMoved then f:OnMoved() end
+        end
+    end
+    ns.Fire("SCALE_CHANGED", v)
+end
+
+-- a flat slider: thin line, blue part up to the value, small light handle
+function UI.Slider(parent, w, minV, maxV, step)
+    local s = CreateFrame("Slider", nil, parent)
+    s:SetOrientation("HORIZONTAL")
+    s:SetSize(w or 120, 14)
+    s:SetMinMaxValues(minV, maxV)
+    s:SetValueStep(step or 1)
+    s:SetObeyStepOnDrag(true)
+    s:EnableMouseWheel(true)
+    s:SetHitRectInsets(0, 0, -4, -4)
+
+    local track = UI.Tex(s, "BACKGROUND", { 0.32, 0.33, 0.37, 1 })
+    track:SetHeight(2)
+    track:SetPoint("LEFT")
+    track:SetPoint("RIGHT")
+    local fill = UI.Tex(s, "ARTWORK", C.blue)
+    fill:SetHeight(2)
+    fill:SetPoint("LEFT")
+    s.Fill = fill
+
+    s:SetThumbTexture(WHITE)
+    local thumb = s:GetThumbTexture()
+    thumb:SetSize(5, 12)
+    thumb:SetVertexColor(0.86, 0.87, 0.9, 1)
+    s.Thumb = thumb
+
+    local function paint(self)
+        local lo, hi = self:GetMinMaxValues()
+        local frac = (hi > lo) and (self:GetValue() - lo) / (hi - lo) or 0
+        fill:SetWidth(math.max(1, frac * self:GetWidth()))
+    end
+    s:HookScript("OnValueChanged", paint)
+    s:HookScript("OnSizeChanged", paint)
+    s:HookScript("OnEnter", function() thumb:SetVertexColor(C.yellow[1], C.yellow[2], C.yellow[3], 1) end)
+    s:HookScript("OnLeave", function() thumb:SetVertexColor(0.86, 0.87, 0.9, 1) end)
+    s:SetScript("OnMouseWheel", function(self, delta)
+        self:SetValue(self:GetValue() + delta * (step or 1))
+        if self.OnCommit then self:OnCommit(self:GetValue()) end
+    end)
+    s:SetScript("OnMouseDown", function(self, button)
+        if button == "LeftButton" then self.dragging = true end
+    end)
+    s:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" and self.default then
+            self:SetValue(self.default)
+        end
+        self.dragging = nil
+        if self.OnCommit then self:OnCommit(self:GetValue()) end
+    end)
+    paint(s)
+    return s
 end

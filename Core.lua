@@ -381,14 +381,15 @@ SlashCmdList.SAINTJAVELINTOOLS = function(msg)
         ns.RefreshAll()
     elseif msg == "reset" then
         ns.db.pos, ns.db.size = nil, nil
+        if ns.UI and ns.UI.SetScale then ns.UI.SetScale(1) end
         if ns.frame then
             ns.frame:ClearAllPoints()
             ns.frame:SetPoint("CENTER")
             ns.frame:SetSize(1000, 600)
         end
-        ns.Print("позицію й розмір вікна скинуто")
+        ns.Print("позицію, розмір і масштаб вікна скинуто")
     else
-        ns.Print("/sjt — вікно гільдії; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt reset — скинути позицію")
+        ns.Print("/sjt — вікно гільдії; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt reset — скинути позицію, розмір і масштаб")
     end
 end
 
