@@ -1,5 +1,9 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Recipes: scanning works in WoW Forever's modern professions window (C_TradeSkillUI). Until now the scan read only the old window API, which returns nothing there, so no scans reached the guild book. Linked, guild and NPC profession views are not stored as your own.
+- Map: no more "ADDON_ACTION_BLOCKED ... SetPassThroughButtons()" when the world map opens in combat; guild member pins skip the click pass-through set-up.
+
 ## 0.6.5
 - Narrow buttons (close "X", "-", "+", "Inv") center their text without side insets, so it is no longer cut to ".." at some window scales.
 - Tooltips of roster rows, event signups and recipe crafters open next to the mouse pointer instead of past the right edge of the window.

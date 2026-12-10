@@ -106,8 +106,6 @@ SaintJavelinToolsMapPinMixin = {}
 local Pin = SaintJavelinToolsMapPinMixin
 
 function Pin:OnLoad()
-    -- the base pin setup that MapCanvasPinTemplate would run
-    if MapCanvasPinMixin and MapCanvasPinMixin.OnLoad then pcall(MapCanvasPinMixin.OnLoad, self) end
     if self.UseFrameLevelType then pcall(self.UseFrameLevelType, self, "PIN_FRAME_LEVEL_GROUP_MEMBER") end
     if self.SetScalingLimits then self:SetScalingLimits(1, 1.0, 1.3) end
     self:EnableMouse(true)
@@ -161,6 +159,9 @@ local function makeProvider()
     function P:OnMapChanged()
         self:RefreshAllData()
     end
+    -- the map canvas would call SetPassThroughButtons on each new pin, which is blocked for
+    -- addon code in combat; our pins need no click pass-through
+    function P:CheckMouseButtonPassthrough() end
     return P
 end
 

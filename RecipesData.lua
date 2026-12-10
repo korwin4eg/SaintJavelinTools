@@ -370,25 +370,21 @@ local API = {
     },
 }
 
-local function scan(kind)
+-- the classic window API: one row per recipe, groups have to be unfolded first
+local function readClassic(kind)
     local a = API[kind]
     local okL, lname, rank, max = pcall(a.line)
-    if not okL then return end
+    if not okL then return nil end
     local prof = profID(lname)
-    if not prof then return end
-    local me = ns.Me()
-    if not me then return end
-
-    -- open every folded group, or its recipes are not listed
+    if not prof then return nil end
     local okN, n = pcall(a.num)
-    if not okN or not n or n == 0 then return end
+    if not okN or not n or n == 0 then return nil end
     for i = n, 1, -1 do
         local _, t, _, expanded = a.info(i)
         if t == "header" and not expanded then pcall(a.expand, i) end
     end
     n = a.num() or 0
-
-    local keys, newCatalog = {}, false
+    local list = {}
     for i = 1, n do
         local name, t = a.info(i)
         if name and t ~= "header" and t ~= "subheader" then
@@ -396,20 +392,87 @@ local function scan(kind)
             local spell = idFromLink(recipeLink, "enchant") or idFromLink(recipeLink, "spell")
                 or idFromLink(itemLink, "enchant") or idFromLink(itemLink, "spell")
             local item = idFromLink(itemLink, "item")
-            local key = (spell and ("s" .. spell)) or (item and ("i" .. item))
-            if key then
-                keys[key] = true
-                local reag = {}
-                local okR, nr = pcall(a.nreag, i)
-                for r = 1, (okR and nr) or 0 do
-                    local _, _, count = a.reag(i, r)
-                    local rid = idFromLink(a.reagLink(i, r), "item")
-                    if rid then reag[#reag + 1] = rid reag[#reag + 1] = count or 1 end
-                end
-                local made = a.made(i)
-                if addCatalog(key, { item = item or 0, spell = spell or 0, made = tonumber(made) or 1,
-                    prof = prof, name = name, reag = reag }) then newCatalog = true end
+            local reag = {}
+            local okR, nr = pcall(a.nreag, i)
+            for r = 1, (okR and nr) or 0 do
+                local _, _, count = a.reag(i, r)
+                local rid = idFromLink(a.reagLink(i, r), "item")
+                if rid then reag[#reag + 1] = rid reag[#reag + 1] = count or 1 end
             end
+            list[#list + 1] = { name = name, item = item, spell = spell, made = tonumber(a.made(i)) or 1, reag = reag }
+        end
+    end
+    return prof, rank, max, list
+end
+
+-- the modern professions window (WoW Forever): recipes by id through C_TradeSkillUI
+local function readModern()
+    local T = C_TradeSkillUI
+    if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo and T.GetRecipeSchematic) then return nil end
+    if T.IsTradeSkillReady and not T.IsTradeSkillReady() then return nil end
+    -- someone else's profession (a link, the guild list, an NPC): not mine to store
+    if (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild())
+        or (T.IsNPCCrafting and T.IsNPCCrafting()) or (T.IsTradeSkillGuildMember and T.IsTradeSkillGuildMember()) then
+        return nil
+    end
+    local info = (T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()) or (T.GetChildProfessionInfo and T.GetChildProfessionInfo())
+    if type(info) ~= "table" then return nil end
+    local prof = (info.professionID and R.PROF[info.professionID] and info.professionID)
+        or (info.parentProfessionID and R.PROF[info.parentProfessionID] and info.parentProfessionID)
+        or profID(info.professionName) or profID(info.parentProfessionName)
+    if not prof then return nil end
+    local rank, max = info.skillLevel, info.maxSkillLevel
+    if T.GetProfessionInfoBySkillLineID and info.professionID then
+        local pi = T.GetProfessionInfoBySkillLineID(info.professionID)
+        if type(pi) == "table" then rank, max = pi.skillLevel or rank, pi.maxSkillLevel or max end
+    end
+    local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
+    local list = {}
+    for _, recipeID in ipairs(T.GetAllRecipeIDs() or {}) do
+        local ri = T.GetRecipeInfo(recipeID)
+        if type(ri) == "table" and ri.learned and not ri.isDummyRecipe and not ri.isRecraft then
+            local sch = T.GetRecipeSchematic(recipeID, false)
+            if type(sch) == "table" then
+                local reag = {}
+                for _, slot in ipairs(sch.reagentSlotSchematics or {}) do
+                    local r1 = slot.reagents and slot.reagents[1]
+                    if (not basic or slot.reagentType == nil or slot.reagentType == basic) and r1 and r1.itemID then
+                        reag[#reag + 1] = r1.itemID
+                        reag[#reag + 1] = slot.quantityRequired or 1
+                    end
+                end
+                local item = sch.outputItemID
+                if item == 0 then item = nil end
+                list[#list + 1] = { name = ri.name or sch.name, item = item, spell = recipeID,
+                    made = tonumber(sch.quantityMin) or 1, reag = reag }
+            end
+        end
+    end
+    return prof, rank, max, list
+end
+
+local function scan(kind)
+    local prof, rank, max, list
+    if kind == "trade" then
+        local ok, p, r, m, l = pcall(readModern)
+        if ok and p and l and #l > 0 then
+            prof, rank, max, list = p, r, m, l
+        elseif not ok then
+            geterrorhandler()(p)
+        end
+    end
+    if not prof then prof, rank, max, list = readClassic(kind) end
+    if not prof or not list then return end
+    local me = ns.Me()
+    if not me then return end
+
+    local keys, newCatalog = {}, false
+    for _, r in ipairs(list) do
+        local key = (r.spell and ("s" .. r.spell)) or (r.item and ("i" .. r.item))
+        if key and r.name then
+            keys[key] = true
+            if addCatalog(key, { item = r.item or 0, spell = r.spell or 0, made = r.made or 1,
+                prof = prof, name = r.name, reag = r.reag }) then newCatalog = true end
         end
     end
     if not next(keys) then return end
@@ -459,8 +522,13 @@ function R.Scanned(kind, prof, count)
     local t = autoClose[prof]
     if not t or GetTime() - t > 8 then return end
     autoClose[prof] = nil
-    ns.Print(("%s: просканувано, рецептів — %d."):format(R.PROF[prof].name, count))
-    C_Timer.After(0.2, function()
+    -- the modern window can still be loading recipes: scan once more before closing it
+    C_Timer.After(1.5, function()
+        if R.Rescan then R.Rescan(kind) end
+        local e = R.Store() and R.Store().crafters[ns.Me() .. "|" .. prof .. "|s"]
+        local n = 0
+        if e then for _ in pairs(e.keys) do n = n + 1 end end
+        ns.Print(("%s: просканувано, рецептів — %d."):format(R.PROF[prof].name, math.max(n, count)))
         if kind == "craft" then
             if CloseCraft then CloseCraft() end
         elseif C_TradeSkillUI and C_TradeSkillUI.CloseTradeSkill then
@@ -507,6 +575,11 @@ ns.On("TRADE_SKILL_SHOW", function() queueScan("trade") end)
 ns.On("TRADE_SKILL_UPDATE", function() queueScan("trade") end)
 ns.On("TRADE_SKILL_LIST_UPDATE", function() queueScan("trade") end)
 ns.On("CRAFT_SHOW", function() queueScan("craft") end)
+ns.On("TRADE_SKILL_DATA_SOURCE_CHANGED", function() queueScan("trade") end)
+function R.Rescan(kind)
+    local ok, err = pcall(scan, kind)
+    if not ok then geterrorhandler()(err) end
+end
 ns.On("CRAFT_UPDATE", function() queueScan("craft") end)
 
 -- ---------------------------------------------------------------------------
