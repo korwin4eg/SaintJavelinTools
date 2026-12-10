@@ -670,23 +670,41 @@ end
 -- reading the book
 -- ---------------------------------------------------------------------------
 
--- every recipe anybody in the guild knows: [key] = { crafters = { {name, prof, src, skill, max} } }
+-- which entry wins when one person shows up from several sources: our own scan, then a manual
+-- entry by an officer, then the FojjiCore import; the same source goes to the newer entry
+local SRC_RANK = { s = 3, m = 2, f = 1 }
+local function better(a, b)
+    local ra, rb = SRC_RANK[a.src] or 0, SRC_RANK[b.src] or 0
+    if ra ~= rb then return ra > rb end
+    return (a.ts or 0) > (b.ts or 0)
+end
+
+-- every recipe anybody in the guild knows: [key] = { crafters = { {name, prof, src, skill, max} } },
+-- one entry per person
 function R.Index()
     local s = R.Store()
     local out = {}
     if not s then return out end
     local D = ns.EventsData
+    local pick = {}                -- [key] = { [canonical name] = entry }
     for _, e in pairs(s.crafters) do
         -- only people still in the guild (when the guild list is loaded)
         local member = D and D.Member(e.name)
         local inGuild = member ~= nil or (GetNumGuildMembers and (GetNumGuildMembers() or 0) == 0)
         if inGuild and next(e.keys) then
+            local who = ns.Canon(e.name)
             for key in pairs(e.keys) do
-                local r = out[key]
-                if not r then r = { key = key, crafters = {} } out[key] = r end
-                r.crafters[#r.crafters + 1] = e
+                local byWho = pick[key]
+                if not byWho then byWho = {} pick[key] = byWho end
+                local cur = byWho[who]
+                if not cur or better(e, cur) then byWho[who] = e end
             end
         end
+    end
+    for key, byWho in pairs(pick) do
+        local r = { key = key, crafters = {} }
+        for _, e in pairs(byWho) do r.crafters[#r.crafters + 1] = e end
+        out[key] = r
     end
     return out
 end

@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Recipes: each person is listed once per recipe. When a player comes from several sources, our own scan wins over a manual entry, which wins over the FojjiCore import; the counts in the recipe list follow the same rule.
 - Recipes: scanning works in WoW Forever's modern professions window (C_TradeSkillUI). Until now the scan read only the old window API, which returns nothing there, so no scans reached the guild book. Linked, guild and NPC profession views are not stored as your own.
 - Map: no more "ADDON_ACTION_BLOCKED ... SetPassThroughButtons()" when the world map opens in combat; guild member pins skip the click pass-through set-up.
 
