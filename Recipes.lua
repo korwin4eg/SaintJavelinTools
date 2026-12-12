@@ -548,7 +548,7 @@ local function initCrafterRow(row, e)
         row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.text:SetPoint("LEFT", 4, 0)
         -- ask for a craft or an enchant: only while they are online
-        row.ask = ns.UI.Button(row, "Написати", 84, 18)
+        row.ask = ns.UI.Button(row, "Запит", 64, 18)
         row.ask:SetPoint("RIGHT", -2, 0)
         row.ask:SetMotionScriptsWhileDisabled(true)
         row.ask:SetScript("OnClick", function(self) UI.AskCraft(row.entry) end)

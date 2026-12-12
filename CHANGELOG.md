@@ -1,7 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
-- Recipes: a "Написати" button next to every crafter opens a whisper with a ready request ("Можеш скрафтити [item] x5?" or "Можеш зробити енчант [enchant] 3 рази?"), using the amount from "Скільки зробити"; it is active only while that player is online.
+- Recipes: a "Запит" button next to every crafter opens a whisper with a ready request ("Можеш скрафтити [item] x5?" or "Можеш зробити енчант [enchant] 3 рази?"), using the amount from "Скільки зробити"; it is active only while that player is online.
 - "Хочу вступити до гільдії" now writes to the guild master and the officers who are online. The addon finds the guild's online members with /who and asks their addon (hidden whisper) which officers are online; when nobody is, the player is told to try again later.
 - A "Discord" button in the title bar next to "Оновити" shows the guild's Discord invite link ready to copy; it is there for players outside the guild too, and the join panel mentions it.
 - Recipes: a "Шукати сам предмет" button searches the auction house for the crafted item (an Auctionator shopping list when Auctionator is there). When the item costs less than its reagents, the button is highlighted and a line under the prices says by how much.
