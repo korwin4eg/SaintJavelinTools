@@ -56,7 +56,28 @@ local function lower(s) return (s or ""):lower() end
 -- left: search and list
 -- ---------------------------------------------------------------------------
 
+-- enchant categories, as in the profession window: "Enchant Boots - Minor Agility" goes under Boots
+-- (game data: English); the rest (dust, rods, wands, oils) goes under Other
+local ENCH_ORDER = { "Weapon", "2H Weapon", "Shield", "Chest", "Bracer", "Gloves", "Boots", "Cloak", "Other" }
+local ENCH_RANK = {}
+for i, c in ipairs(ENCH_ORDER) do ENCH_RANK[c] = i end
+local function enchCategory(name)
+    local c = type(name) == "string" and name:match("^Enchant (.-) %- ")
+    return c or "Other"
+end
+
+local function collapsed()
+    ns.db.enchCollapsed = ns.db.enchCollapsed or {}
+    return ns.db.enchCollapsed
+end
+
 local function recipeRowClick(row)
+    if row.data.header then
+        local c = collapsed()
+        c[row.data.cat] = not c[row.data.cat] or nil
+        UI.RefreshList()
+        return
+    end
     sel.key = row.data.key
     sel.qty = 1
     UI.RefreshList()
@@ -84,8 +105,25 @@ local function initRecipeRow(row, d)
         row.name:SetJustifyH("LEFT")
         row.name:SetWordWrap(false)
         row:SetScript("OnClick", recipeRowClick)
+        row.hbg = row:CreateTexture(nil, "BACKGROUND")
+        row.hbg:SetAllPoints()
+        row.hbg:SetColorTexture(1, 1, 1, 0.05)
+        row.htext = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.htext:SetPoint("LEFT", 8, 0)
+        row.htext:SetJustifyH("LEFT")
     end
     row.data = d
+    local header = d.header and true or false
+    row.hbg:SetShown(header)
+    row.htext:SetShown(header)
+    row.icon:SetShown(not header)
+    row.name:SetShown(not header)
+    if header then
+        row.htext:SetText(("%s  %s  |cff8c8c8c(%d)|r"):format(d.collapsed and "[+]" or "[-]", d.cat, d.n))
+        row.count:SetText("")
+        row.sel:Hide()
+        return
+    end
     row.icon:SetTexture(R.RecipeIcon(d.key))
     row.icon:SetDesaturated(d.total == 0)
     local name = d.total == 0 and ("|cff8c8c8c" .. d.name .. "|r") or d.name
@@ -179,6 +217,18 @@ local function buildLeft(p)
     prof:SetPoint("LEFT", search, "RIGHT", 8, 0)
     prof:SetScript("OnClick", specMenu)
     page.profBtn = prof
+
+    -- enchants: fold or unfold every category at once (same place as the class/spec choice)
+    local fold = ns.UI.Button(left)
+    fold:SetSize(184, 22)
+    fold:SetPoint("LEFT", search, "RIGHT", 8, 0)
+    fold:SetScript("OnClick", function(self)
+        local c = collapsed()
+        for _, cat in ipairs(page.enchCats or {}) do c[cat] = self.collapse and true or nil end
+        UI.RefreshList()
+    end)
+    fold:Hide()
+    page.foldBtn = fold
 
     local add = ns.UI.Button(left)
     add:SetSize(150, 22)
@@ -349,6 +399,34 @@ function UI.RefreshList()
             end
         end
         table.sort(list, function(a, b) return a.name < b.name end)
+        if section == "ench" then
+            -- group under category headers; a search shows every match, folded or not
+            local groups, cats = {}, {}
+            for _, e in ipairs(list) do
+                local c = enchCategory(e.name)
+                if not groups[c] then groups[c] = {} cats[#cats + 1] = c end
+                table.insert(groups[c], e)
+            end
+            table.sort(cats, function(a, b)
+                local ra, rb = ENCH_RANK[a] or 50, ENCH_RANK[b] or 50
+                if a == "Other" then ra = 100 end
+                if b == "Other" then rb = 100 end
+                if ra ~= rb then return ra < rb end
+                return a < b
+            end)
+            local fold = collapsed()
+            local grouped = {}
+            page.enchCats = cats
+            for _, c in ipairs(cats) do
+                local folded = fold[c] and q == ""
+                grouped[#grouped + 1] = { header = true, cat = c, n = #groups[c], collapsed = folded }
+                if not folded then
+                    for _, e in ipairs(groups[c]) do grouped[#grouped + 1] = e end
+                end
+            end
+            page.recipeCount = #list
+            list = grouped
+        end
     end
 
     -- tabs and the BiS class/spec choice
@@ -358,7 +436,17 @@ function UI.RefreshList()
     page.profBtn:SetText(bisLabel())
     page.profBtn:SetShown(bis ~= nil)
     page.profBtn:SetEnabled(R.BisAvailable())
-    page.total:SetText(("Рецептів: %d"):format(#list))
+    local isEnch = section == "ench"
+    page.foldBtn:SetShown(isEnch and page.enchCats ~= nil and #page.enchCats > 0)
+    if isEnch then
+        local fold, anyOpen = collapsed(), false
+        for _, c in ipairs(page.enchCats or {}) do if not fold[c] then anyOpen = true end end
+        page.foldBtn.collapse = anyOpen
+        page.foldBtn:SetText(anyOpen and "Згорнути всі" or "Розгорнути всі")
+    end
+    local shown = isEnch and (page.recipeCount or 0) or #list
+    if not isEnch then page.enchCats, page.recipeCount = nil, nil end
+    page.total:SetText(("Рецептів: %d"):format(shown))
     if #list == 0 then
         if bis then
             page.empty:SetText(R.BisAvailable() and "У цих BiS-списках нема предметів, які крафтяться." or
