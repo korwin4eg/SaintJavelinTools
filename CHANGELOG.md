@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Recipes: prices from Auctionator in the recipe details: the cost of each reagent for the amount needed (vendor prices marked "в."), the reagents in all and what is still to buy, and the crafted item's auction price per piece. The reagent tooltip shows the price per item.
 - Recipes: enchants are grouped by category as in the profession window (Weapon, 2H Weapon, Shield, Chest, Bracer, Gloves, Boots, Cloak, Other). Click a category to fold or unfold it, or fold and unfold them all with one button; the folding is kept between sessions, and a search shows every match.
 - A player accepted into the guild while already in game gets the guild's events, recipes and specs right away and shows up in the SJ column; before, that needed a relog or the refresh button, because the start-up sync ran while the addon was still off for them.
 

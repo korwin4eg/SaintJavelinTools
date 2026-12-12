@@ -1180,6 +1180,49 @@ end
 
 local LIST_NAME = "Saint Javelin Tools"
 
+-- ---------------------------------------------------------------------------
+-- prices from Auctionator: the last auction price it saw, else the vendor price it saved
+-- ---------------------------------------------------------------------------
+
+local CALLER = "Saint Javelin Tools"
+
+function R.HasPrices()
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    return api and api.GetAuctionPriceByItemID and true or false
+end
+
+-- copper per item and where it came from ("ah" or "vendor"), or nil
+function R.Price(itemID)
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    if not (api and itemID and itemID > 0) then return nil end
+    local ok, p = pcall(api.GetAuctionPriceByItemID, CALLER, itemID)
+    if ok and type(p) == "number" and p > 0 then return p, "ah" end
+    if api.GetVendorPriceByItemID then
+        local okV, v = pcall(api.GetVendorPriceByItemID, CALLER, itemID)
+        if okV and type(v) == "number" and v > 0 then return v, "vendor" end
+    end
+    return nil
+end
+
+-- "1g 20s 5c" with the game's coin icons when it has them
+function R.Money(copper)
+    copper = math.floor((copper or 0) + 0.5)
+    if C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
+        local ok, s = pcall(C_CurrencyInfo.GetCoinTextureString, copper)
+        if ok and s then return s end
+    end
+    if GetCoinTextureString then
+        local ok, s = pcall(GetCoinTextureString, copper)
+        if ok and s then return s end
+    end
+    local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    local out = {}
+    if g > 0 then out[#out + 1] = "|cffffd700" .. g .. "g|r" end
+    if s > 0 or g > 0 then out[#out + 1] = "|cffc7c7cf" .. s .. "s|r" end
+    out[#out + 1] = "|cffeda55f" .. c .. "c|r"
+    return table.concat(out, " ")
+end
+
 -- several items at once: an Auctionator shopping list (exact names, with the amounts to buy);
 -- at the auction house Auctionator searches it straight away. items = { { name, count }, ... }
 function R.ShoppingList(items)

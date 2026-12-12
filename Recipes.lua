@@ -557,15 +557,27 @@ local function reagentButton(parent, i)
     b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     b.have = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.have:SetPoint("RIGHT", -4, 0)
+    b.have:SetWidth(120)
+    b.have:SetJustifyH("RIGHT")
+    b.price = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.price:SetPoint("RIGHT", b.have, "LEFT", -10, 0)
+    b.price:SetWidth(110)
+    b.price:SetJustifyH("RIGHT")
     b.name = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.name:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
-    b.name:SetPoint("RIGHT", b.have, "LEFT", -6, 0)
+    b.name:SetPoint("RIGHT", b.price, "LEFT", -6, 0)
     b.name:SetJustifyH("LEFT")
     b.name:SetWordWrap(false)
     b:SetScript("OnEnter", function(self)
         if not self.itemID then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         pcall(GameTooltip.SetItemByID, GameTooltip, self.itemID)
+        local unit, src = R.Price(self.itemID)
+        if unit then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine(src == "vendor" and "Ціна у вендора (Auctionator):" or "Ціна на аукціоні (Auctionator):",
+                R.Money(unit), 1, 0.82, 0, 1, 1, 1)
+        end
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("ЛКМ — знайти на аукціоні", 0.5, 0.5, 0.5)
         GameTooltip:AddLine("ПКМ — посилання на Wowhead", 0.5, 0.5, 0.5)
@@ -687,6 +699,10 @@ local function buildRight(p)
     end
     b.reagNote = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     b.reagNote:SetPoint("TOPLEFT", b.reagAnchor, "BOTTOMLEFT", 4, -6)
+    -- costs: reagents in all, what is still to buy, the crafted item at the auction house
+    b.cost = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.cost:SetJustifyH("LEFT")
+    b.cost:SetSpacing(3)
 
     b.ahBtn = ns.UI.Button(b)
     b.ahBtn:SetSize(290, 22)
@@ -818,6 +834,7 @@ function UI.RefreshDetails()
     -- reagents
     local list, crafts = needs(sel.key)
     local shown = 0
+    local total, toBuy, unknown = 0, 0, 0
     if list then
         for i, rg in ipairs(list) do
             local btn = b.reags[i]
@@ -827,6 +844,15 @@ function UI.RefreshDetails()
                 btn.name:SetText(rg.name or ("#" .. rg.id))
                 local enough = rg.have >= rg.need
                 btn.have:SetText(("%sмаєш %d|r / треба %d"):format(enough and "|cff20ff20" or "|cffff6060", rg.have, rg.need))
+                local unit, src = R.Price(rg.id)
+                if unit then
+                    total = total + unit * rg.need
+                    toBuy = toBuy + unit * math.max(0, rg.need - rg.have)
+                    btn.price:SetText((src == "vendor" and "|cff8c8c8cв.|r " or "") .. R.Money(unit * rg.need))
+                else
+                    unknown = unknown + 1
+                    btn.price:SetText(R.HasPrices() and "|cff8c8c8cнема ціни|r" or "")
+                end
                 btn:Show()
                 shown = i
             end
@@ -842,8 +868,36 @@ function UI.RefreshDetails()
     end
     for i = shown + 1, MAX_REAG do b.reags[i]:Hide() end
     local last = shown > 0 and b.reags[shown] or b.reagNote
+
+    -- costs
+    local lines = {}
+    if list and shown > 0 then
+        if not R.HasPrices() then
+            lines[1] = "|cff8c8c8cЦіни показуються з Auctionator — його не встановлено.|r"
+        else
+            if total > 0 then
+                lines[#lines + 1] = "|cffffd100Вартість реагентів:|r " .. R.Money(total) ..
+                    (toBuy > 0 and ("     |cffffd100докупити на:|r " .. R.Money(toBuy)) or "     |cff20ff20усе є|r")
+            end
+            if unknown > 0 then
+                lines[#lines + 1] = ("|cff8c8c8cНема ціни для %d реаг. — Auctionator ще не бачив їх на аукціоні.|r"):format(unknown)
+            end
+        end
+    end
+    -- the crafted item, even when the reagents are not known yet
+    local item = c and c.item
+    local each = item and item > 0 and R.Price(item)
+    if each then
+        lines[#lines + 1] = "|cffffd100Готовий предмет на аукціоні:|r " .. R.Money(each) .. " за шт."
+    end
+    b.cost:ClearAllPoints()
+    b.cost:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -8)
+    b.cost:SetText(table.concat(lines, "\n"))
+    b.cost:SetShown(#lines > 0)
+    if #lines > 0 then last = b.cost end
+
     b.ahBtn:ClearAllPoints()
-    b.ahBtn:SetPoint("TOPLEFT", last, "BOTTOMLEFT", shown > 0 and 0 or -4, -8)
+    b.ahBtn:SetPoint("TOPLEFT", last, "BOTTOMLEFT", (last == b.cost) and -4 or (shown > 0 and 0 or -4), -8)
     b.ahBtn:SetShown(list ~= nil)
     b.ahBtn:SetEnabled(R.AuctionOpen())
     b.ahNote:SetShown(list ~= nil and not R.AuctionOpen())
@@ -860,7 +914,7 @@ function UI.RefreshDetails()
         return x.src < y.src
     end)
     -- BiS: for which specs, in which slot, how high in their list
-    local above = list and b.ahBtn or b.reagNote
+    local above = list and b.ahBtn or (b.cost:IsShown() and b.cost or b.reagNote)
     local bis = R.BisSpecsFor(sel.key)
     b.bis:ClearAllPoints()
     b.bis:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -12)
