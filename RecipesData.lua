@@ -134,7 +134,8 @@ function R.FojjiDataAvailable() return fojjiData() ~= nil end
 function R.Catalog(key)
     local s = R.Store()
     local c = s and s.catalog[key]
-    if c and c.reag and #c.reag > 0 then return c end
+    -- a scan from the game wins; FojjiCore's live data is newer than an old stored copy of it
+    if c and c.reag and #c.reag > 0 and c.src == "s" then return c end
     local f = fojjiData()
     if f then
         local kind, id = key:match("^([si])(%d+)$")
@@ -172,14 +173,34 @@ function R.FindByName(text)
     return nil
 end
 
+-- what a recipe needs: { item, spell, made, prof, name, reag = { id, n, id, n, ... }, src, ts }
+--   src "s": read from the game's profession window (by me or a guild member), ts = when
+--   src "f": from FojjiCore's data;  src "g": from a guild member with an older addon (no source)
+-- A scan is the truth: recipes change with game patches, so a newer scan replaces what we had.
+local function sameRecipe(a, b)
+    if (a.made or 1) ~= (b.made or 1) then return false end
+    local x, y = a.reag or {}, b.reag or {}
+    if #x ~= #y then return false end
+    for i = 1, #x do if x[i] ~= y[i] then return false end end
+    return true
+end
+
 local function addCatalog(key, c)
     local s = R.Store()
     if not s or not key then return false end
     local cur = s.catalog[key]
-    -- keep what we have unless the new one knows more
-    if cur and cur.reag and #cur.reag > 0 and cur.name and cur.name ~= "" then return false end
+    local known = cur and cur.reag and #cur.reag > 0 and cur.name and cur.name ~= ""
+    if not known then
+        s.catalog[key] = c
+        return true
+    end
+    if c.src ~= "s" or not (c.reag and #c.reag > 0) then return false end   -- only a scan corrects
+    if cur.src == "s" and (c.ts or 0) <= (cur.ts or 0) then return false end  -- an older scan
+    local changedRecipe = not sameRecipe(cur, c)
+    if not changedRecipe and cur.src == "s" then return false end
+    if c.name == nil or c.name == "" then c.name = cur.name end
     s.catalog[key] = c
-    return true
+    return true, changedRecipe
 end
 
 -- ---------------------------------------------------------------------------
@@ -308,12 +329,14 @@ function R.SendEntry(e, minGap)
     end
 end
 
+-- C^key^item^spell^made^prof^name^id:n;id:n^ts^src  (ts and src: older addons leave them out)
 local function serCatalog(key, c)
     local reag = {}
     for i = 1, #(c.reag or {}), 2 do reag[#reag + 1] = c.reag[i] .. ":" .. (c.reag[i + 1] or 1) end
-    return ("C^%s^%d^%d^%d^%d^%s^%s"):format(key, c.item or 0, c.spell or 0, c.made or 1, c.prof or 0,
-        ns.Clean(c.name or "", 60), table.concat(reag, ";"))
+    return ("C^%s^%d^%d^%d^%d^%s^%s^%d^%s"):format(key, c.item or 0, c.spell or 0, c.made or 1, c.prof or 0,
+        ns.Clean(c.name or "", 60), table.concat(reag, ";"), tonumber(c.ts) or 0, c.src == "s" and "s" or "g")
 end
+R.SerCatalog = serCatalog
 
 -- ---------------------------------------------------------------------------
 -- scanning my own professions
@@ -466,14 +489,22 @@ local function scan(kind)
     local me = ns.Me()
     if not me then return end
 
-    local keys, newCatalog = {}, false
+    local keys, newCatalog, fixed = {}, false, {}
+    local now = ns.Now()
     for _, r in ipairs(list) do
         local key = (r.spell and ("s" .. r.spell)) or (r.item and ("i" .. r.item))
         if key and r.name then
             keys[key] = true
-            if addCatalog(key, { item = r.item or 0, spell = r.spell or 0, made = r.made or 1,
-                prof = prof, name = r.name, reag = r.reag }) then newCatalog = true end
+            local added, differs = addCatalog(key, { item = r.item or 0, spell = r.spell or 0, made = r.made or 1,
+                prof = prof, name = r.name, reag = r.reag, src = "s", ts = now })
+            if added then newCatalog = true end
+            if differs then fixed[#fixed + 1] = key end
         end
+    end
+    -- a recipe changed (a game patch): tell the guild, their copies are out of date
+    for i = 1, math.min(#fixed, 30) do
+        local c = R.Store().catalog[fixed[i]]
+        if c then Comm.Send(R.SerCatalog(fixed[i], c)) end
     end
     if not next(keys) then return end
     local count = 0
@@ -613,7 +644,7 @@ function R.ImportFojji(force)
                             if key then
                                 keys[key] = true
                                 if addCatalog(key, { item = rec.i or 0, spell = rec.s or 0, made = rec.c or 1,
-                                    prof = prof, name = rec.n or "", reag = rec.rg or {} }) then any = true end
+                                    prof = prof, name = rec.n or "", reag = rec.rg or {}, src = "f", ts = 0 }) then any = true end
                             end
                         end
                         count = count + 1
@@ -862,8 +893,11 @@ Comm.On("C", function(_, p)
         local id, n = pair:match("^(%d+):(%d+)$")
         if id then reag[#reag + 1] = tonumber(id) reag[#reag + 1] = tonumber(n) end
     end
+    local src = p[10] == "s" and "s" or "g"
+    local ts = tonumber(p[9]) or 0
+    if src == "s" and ts > ns.Now() + 3600 then ts = ns.Now() end      -- no scans from the future
     if addCatalog(key, { item = tonumber(p[3]) or 0, spell = tonumber(p[4]) or 0, made = tonumber(p[5]) or 1,
-        prof = tonumber(p[6]) or 0, name = ns.Clean(p[7] or "", 60), reag = reag }) then
+        prof = tonumber(p[6]) or 0, name = ns.Clean(p[7] or "", 60), reag = reag, src = src, ts = ts }) then
         changed()
     end
 end)
