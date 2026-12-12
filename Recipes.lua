@@ -727,8 +727,30 @@ local function buildRight(p)
         GameTooltip:AddLine("Клік по окремому інгредієнту шукає тільки його.", 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
     end)
+    -- the crafted item itself: sometimes cheaper to buy than to make
+    b.itemBtn = ns.UI.Button(b)
+    b.itemBtn:SetSize(170, 22)
+    b.itemBtn:SetPoint("LEFT", b.ahBtn, "RIGHT", 6, 0)
+    b.itemBtn:SetText("Шукати сам предмет")
+    b.itemBtn:SetScript("OnClick", function() UI.SearchItem() end)
+    if b.itemBtn.SetMotionScriptsWhileDisabled then b.itemBtn:SetMotionScriptsWhileDisabled(true) end
+    b.itemBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Шукає на аукціоні сам готовий предмет")
+        if self.cheaper then
+            GameTooltip:AddLine("Купити готовий зараз дешевше, ніж реагенти для нього", 0.25, 1, 0.25, true)
+        end
+        if R.AuctionOpen() then
+            GameTooltip:AddLine("Аукціон відкритий — можна шукати", 0.25, 1, 0.25)
+        else
+            GameTooltip:AddLine("Працює лише при відкритому аукціоні", 1, 0.4, 0.4)
+        end
+        GameTooltip:Show()
+    end)
+    b.itemBtn:SetScript("OnLeave", GameTooltip_Hide)
+
     b.ahNote = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    b.ahNote:SetPoint("LEFT", b.ahBtn, "RIGHT", 8, 0)
+    b.ahNote:SetPoint("LEFT", b.itemBtn, "RIGHT", 8, 0)
     b.ahNote:SetText("працює лише при відкритому аукціоні")
     b.ahBtn:SetScript("OnLeave", GameTooltip_Hide)
 
@@ -801,6 +823,24 @@ function UI.SearchMissing()
     local done, why = R.SearchAuction({ it[1] })
     if not done then ns.Print(why or "не вдалося почати пошук на аукціоні") end
     updateAhButton()
+end
+
+-- the crafted item at the auction house, as many as asked for
+function UI.SearchItem()
+    if not sel.key then return end
+    local c = R.Catalog(sel.key)
+    local item = c and c.item
+    if not item or item == 0 then return end
+    if not R.AuctionOpen() then ns.Print("спершу відкрий аукціон") return end
+    local name = R.ItemName(item) or R.RecipeName(sel.key)
+    if not name then return end
+    local ok, listName = R.ShoppingList({ { name, math.max(1, sel.qty or 1) } })
+    if ok then
+        ns.Print(("у Auctionator створено список покупок \"%s\": %s"):format(listName, name))
+        return
+    end
+    local done, why = R.SearchAuction({ name })
+    if not done then ns.Print(why or "не вдалося почати пошук на аукціоні") end
 end
 
 function UI.RefreshDetails()
@@ -887,8 +927,19 @@ function UI.RefreshDetails()
     -- the crafted item, even when the reagents are not known yet
     local item = c and c.item
     local each = item and item > 0 and R.Price(item)
+    local cheaper = false
     if each then
         lines[#lines + 1] = "|cffffd100Готовий предмет на аукціоні:|r " .. R.Money(each) .. " за шт."
+        -- reagents per crafted piece, when every reagent has a price
+        local pieces = (crafts or 1) * ((c and c.made) or 1)
+        if total > 0 and unknown == 0 and pieces > 0 then
+            local perPiece = total / pieces
+            if each < perPiece then
+                cheaper = true
+                lines[#lines + 1] = ("|cff20ff20Купити готовий дешевше:|r реагенти коштують %s за шт., це на %s більше")
+                    :format(R.Money(perPiece), R.Money(perPiece - each))
+            end
+        end
     end
     b.cost:ClearAllPoints()
     b.cost:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -8)
@@ -900,6 +951,13 @@ function UI.RefreshDetails()
     b.ahBtn:SetPoint("TOPLEFT", last, "BOTTOMLEFT", (last == b.cost) and -4 or (shown > 0 and 0 or -4), -8)
     b.ahBtn:SetShown(list ~= nil)
     b.ahBtn:SetEnabled(R.AuctionOpen())
+    local hasItem = item and item > 0
+    b.itemBtn:SetShown(list ~= nil and hasItem and true or false)
+    b.itemBtn:SetEnabled(R.AuctionOpen())
+    b.itemBtn.cheaper = cheaper
+    if b.itemBtn.SetSelected then b.itemBtn:SetSelected(cheaper) end
+    b.ahNote:ClearAllPoints()
+    b.ahNote:SetPoint("LEFT", b.itemBtn:IsShown() and b.itemBtn or b.ahBtn, "RIGHT", 8, 0)
     b.ahNote:SetShown(list ~= nil and not R.AuctionOpen())
     updateAhButton()
 

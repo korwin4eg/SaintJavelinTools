@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Recipes: a "Шукати сам предмет" button searches the auction house for the crafted item (an Auctionator shopping list when Auctionator is there). When the item costs less than its reagents, the button is highlighted and a line under the prices says by how much.
 - Recipes: reagent lists follow recipe changes. A scan from the profession window now replaces an outdated recipe in the guild book and sends the new one to the guild, and a newer scan wins over an older one. FojjiCore data only fills in recipes nobody has scanned, read from the installed FojjiCore rather than an old stored copy.
 - Recipes: prices from Auctionator in the recipe details: the cost of each reagent for the amount needed (vendor prices marked "в."), the reagents in all and what is still to buy, and the crafted item's auction price per piece. The reagent tooltip shows the price per item.
 - Recipes: enchants are grouped by category as in the profession window (Weapon, 2H Weapon, Shield, Chest, Bracer, Gloves, Boots, Cloak, Other). Click a category to fold or unfold it, or fold and unfold them all with one button; the folding is kept between sessions, and a search shows every match.
