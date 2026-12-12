@@ -512,6 +512,33 @@ local function crafterClick(row, button)
     end
 end
 
+-- a whisper asking this crafter to make the selected recipe, with a link when the game has one
+function UI.AskCraft(e)
+    if not (e and sel.key) then return end
+    local c = R.Catalog(sel.key)
+    local name = R.RecipeName(sel.key)
+    local link
+    if c and c.item and c.item > 0 then
+        local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local ok, _, l = pcall(getInfo, c.item)
+        if ok and type(l) == "string" then link = l end
+    elseif c and c.spell and c.spell > 0 then
+        local getLink = (C_Spell and C_Spell.GetSpellLink) or GetSpellLink
+        local ok, l = pcall(getLink, c.spell)
+        if ok and type(l) == "string" then link = l end
+    end
+    local what = link or name
+    local qty = math.max(1, sel.qty or 1)      -- "Скільки зробити"
+    local text
+    if R.Kind(sel.key, nil) == "ench" and not (c and c.item and c.item > 0) then
+        text = ("Привіт! Можеш зробити енчант %s%s? Реагенти можу принести."):format(what,
+            qty > 1 and (" " .. qty .. " " .. ((qty % 10 >= 2 and qty % 10 <= 4 and (qty % 100 < 12 or qty % 100 > 14)) and "рази" or "разів")) or "")
+    else
+        text = ("Привіт! Можеш скрафтити %s x%d? Реагенти можу принести."):format(what, qty)
+    end
+    ns.Whisper(e.name, text)
+end
+
 local function initCrafterRow(row, e)
     if not row.built then
         row.built = true
@@ -520,8 +547,24 @@ local function initCrafterRow(row, e)
         hl:SetColorTexture(1, 1, 1, 0.1)
         row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.text:SetPoint("LEFT", 4, 0)
+        -- ask for a craft or an enchant: only while they are online
+        row.ask = ns.UI.Button(row, "Написати", 84, 18)
+        row.ask:SetPoint("RIGHT", -2, 0)
+        row.ask:SetMotionScriptsWhileDisabled(true)
+        row.ask:SetScript("OnClick", function(self) UI.AskCraft(row.entry) end)
+        row.ask:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT", 16, -8)
+            if self:IsEnabled() then
+                GameTooltip:AddLine("Попросити зробити цей рецепт")
+                GameTooltip:AddLine("Відкриває шепіт із готовим текстом — можна підправити й надіслати Enter.", 1, 1, 1, true)
+            else
+                GameTooltip:AddLine("Гравець зараз не в мережі", 1, 0.4, 0.4)
+            end
+            GameTooltip:Show()
+        end)
+        row.ask:SetScript("OnLeave", GameTooltip_Hide)
         row.src = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        row.src:SetPoint("RIGHT", -4, 0)
+        row.src:SetPoint("RIGHT", row.ask, "LEFT", -8, 0)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         row:SetScript("OnClick", crafterClick)
         row:SetScript("OnEnter", function(self)
@@ -541,6 +584,9 @@ local function initCrafterRow(row, e)
     local src = SRC_LABEL[e.src] or ""
     if e.src == "m" and e.by and e.by ~= "" then src = src .. ", " .. ns.Short(e.by) end
     row.src:SetText(src)
+    local mine = ns.SameChar(e.name, ns.Me())
+    row.ask:SetShown(not mine)
+    row.ask:SetEnabled(not mine and m ~= nil and m.online and true or false)
 end
 
 local function reagentButton(parent, i)

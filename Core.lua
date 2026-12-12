@@ -88,12 +88,18 @@ function ns.ColorName(name, classFile)
     return name
 end
 
-function ns.Whisper(name)
+-- open a whisper to this player in the chat box; text, if given, is typed in ready to send
+function ns.Whisper(name, text)
     if not name then return end
     if ChatFrameUtil and ChatFrameUtil.SendTell then
         ChatFrameUtil.SendTell(name)
     elseif ChatFrame_SendTell then
         ChatFrame_SendTell(name)
+    end
+    if text and text ~= "" then
+        local eb = (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow())
+            or (ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow())
+        if eb and eb.Insert then eb:Insert(text) end
     end
 end
 
