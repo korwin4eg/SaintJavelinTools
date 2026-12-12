@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- "Хочу вступити до гільдії" now writes to the guild master and the officers who are online. The addon finds the guild's online members with /who and asks their addon (hidden whisper) which officers are online; when nobody is, the player is told to try again later.
 - A "Discord" button in the title bar next to "Оновити" shows the guild's Discord invite link ready to copy; it is there for players outside the guild too, and the join panel mentions it.
 - Recipes: a "Шукати сам предмет" button searches the auction house for the crafted item (an Auctionator shopping list when Auctionator is there). When the item costs less than its reagents, the button is highlighted and a line under the prices says by how much.
 - Recipes: reagent lists follow recipe changes. A scan from the profession window now replaces an outdated recipe in the guild book and sends the new one to the guild, and a newer scan wins over an older one. FojjiCore data only fills in recipes nobody has scanned, read from the installed FojjiCore rather than an old stored copy.

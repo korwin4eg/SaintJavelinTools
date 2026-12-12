@@ -184,6 +184,18 @@ function D.IAmOfficer()
     return D.RankIsOfficer(rankIndex)
 end
 
+-- the guild master and officers who are online now (roster names, for whispers)
+function D.OnlineOfficers()
+    local out = {}
+    for name, m in pairs(members_()) do
+        if m.online and D.RankIsOfficer(m.rank) then out[#out + 1] = { name = m.full or name, rank = m.rank } end
+    end
+    table.sort(out, function(a, b) return (a.rank or 9) < (b.rank or 9) end)
+    local names = {}
+    for i, e in ipairs(out) do names[i] = e.name end
+    return names
+end
+
 function D.IsOfficer(name)
     if ns.SameChar(name, ns.Me()) then return D.IAmOfficer() end
     local m = D.Member(name)

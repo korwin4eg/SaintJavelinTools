@@ -131,6 +131,99 @@ local function joinMessage()
     return ("Привіт! Хочу вступити до гільдії %s. %s, %d рівень, %s."):format(ns.GUILD_NAME, name, level, class)
 end
 
+-- ---------------------------------------------------------------------------
+-- finding who to ask: /who for the guild's online members, then their addon names the guild
+-- master and officers online; the join message goes to each of them
+-- ---------------------------------------------------------------------------
+
+local whoPending           -- callback(list of guild members online) while our /who is out
+local whoFriendsShown
+
+local function sendChat(text, target)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if send then send(text, "WHISPER", nil, target) end
+end
+
+local function readWho()
+    local out = {}
+    local F = C_FriendList
+    local n = (F and F.GetNumWhoResults and F.GetNumWhoResults()) or (GetNumWhoResults and GetNumWhoResults()) or 0
+    for i = 1, n do
+        local name, guild
+        if F and F.GetWhoInfo then
+            local info = F.GetWhoInfo(i)
+            if type(info) == "table" then name, guild = info.fullName, info.fullGuildName end
+        elseif GetWhoInfo then
+            name, guild = GetWhoInfo(i)
+        end
+        if type(name) == "string" and not ns.Secret(name) and type(guild) == "string"
+            and guild:lower() == ns.GUILD_NAME:lower() and not ns.SameChar(name, ns.Me()) then
+            out[#out + 1] = name
+        end
+    end
+    return out
+end
+
+ns.On("WHO_LIST_UPDATE", function()
+    if not whoPending then return end
+    local cb = whoPending
+    whoPending = nil
+    -- our search should not leave the social window open
+    if FriendsFrame and FriendsFrame:IsShown() and not whoFriendsShown and not InCombatLockdown() then
+        pcall(HideUIPanel, FriendsFrame)
+    end
+    cb(readWho())
+end)
+
+-- must run from a click: the game allows /who searches only then
+local function findGuildOnline(cb)
+    local F = C_FriendList
+    local query = ('g-"%s"'):format(ns.GUILD_NAME)
+    whoFriendsShown = FriendsFrame and FriendsFrame:IsShown()
+    whoPending = cb
+    if F and F.SetWhoToUi then pcall(F.SetWhoToUi, true) elseif SetWhoToUI then pcall(SetWhoToUI, 1) end
+    local ok = false
+    if F and F.SendWho then ok = pcall(F.SendWho, query) elseif SendWho then ok = pcall(SendWho, query) end
+    if not ok then whoPending = nil cb(nil) return end
+    C_Timer.After(8, function()
+        if whoPending == cb then whoPending = nil cb(nil) end
+    end)
+end
+
+-- the whole request; done(text for the panel)
+local function requestJoin(done)
+    findGuildOnline(function(online)
+        if not online or #online == 0 then
+            done("|cffff6060На жаль, зараз нікого з гільдії немає онлайн. Спробуй пізніше.|r")
+            return
+        end
+        -- shuffle, so the same members are not always asked
+        for i = #online, 2, -1 do local j = math.random(i) online[i], online[j] = online[j], online[i] end
+        ns.Comm.AskOfficers(online, function(officers)
+            if officers and #officers > 0 then
+                local sent = {}
+                for i = 1, math.min(#officers, 6) do
+                    sendChat(joinMessage(), officers[i])
+                    sent[#sent + 1] = "|cffffd100" .. ns.Short(officers[i]) .. "|r"
+                end
+                done("Повідомлення надіслано: " .. table.concat(sent, ", ") .. ". Чекай на відповідь у грі.")
+            elseif officers then
+                done("|cffff6060На жаль, зараз нікого з офіцерів гільдії немає онлайн. Спробуй пізніше.|r")
+            else
+                -- nobody with the addon answered: the guild master, if /who shows him online
+                for _, n in ipairs(online) do
+                    if ns.SameChar(n, ns.RECRUITER) then
+                        sendChat(joinMessage(), n)
+                        done("Повідомлення надіслано |cffffd100" .. ns.RECRUITER .. "|r. Чекай на відповідь у грі.")
+                        return
+                    end
+                end
+                done("|cffff6060На жаль, зараз нікого з офіцерів гільдії немає онлайн. Спробуй пізніше.|r")
+            end
+        end)
+    end)
+end
+
 local function buildJoinPanel(f)
     local p = CreateFrame("Frame", nil, f.content)
     p:SetAllPoints()
@@ -159,16 +252,16 @@ local function buildJoinPanel(f)
     local btn = ns.UI.Button(box, "Хочу вступити до гільдії", 240, 30)
     btn:SetPoint("TOP", text, "BOTTOM", 0, -18)
     btn:SetScript("OnClick", function(self)
-        local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-        if not send then return end
-        send(joinMessage(), "WHISPER", nil, ns.RECRUITER)
-        p.note:SetText("Повідомлення надіслано |cffffd100" .. ns.RECRUITER .. "|r. Чекай на відповідь у грі.")
         self:Disable()
-        C_Timer.After(60, function() self:Enable() end)
+        p.note:SetText("Шукаю, хто з гільдії зараз онлайн…")
+        requestJoin(function(text)
+            p.note:SetText(text)
+            C_Timer.After(30, function() self:Enable() end)
+        end)
     end)
     btn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Приватне повідомлення для " .. ns.RECRUITER)
+        GameTooltip:AddLine("Приватне повідомлення гільд-майстру та офіцерам, які зараз онлайн")
         GameTooltip:AddLine(joinMessage(), 1, 1, 1, true)
         GameTooltip:Show()
     end)
@@ -202,8 +295,8 @@ function ns.ApplyGate()
             "Щоб вступити до %s, спершу треба вийти з неї."):format(ns.GUILD_NAME, other, ns.GUILD_NAME))
     else
         f.join.text:SetText(("Цей аддон працює лише для гільдії %s.\n\n" ..
-            "Хочеш до нас? Натисни кнопку, і %s отримає від тебе приватне повідомлення.\n\n" ..
-            "Або заходь у наш Discord — кнопка вгорі вікна."):format(ns.GUILD_NAME, ns.RECRUITER))
+            "Хочеш до нас? Натисни кнопку, і гільд-майстер та офіцери, які зараз онлайн, отримають від тебе приватне повідомлення.\n\n" ..
+            "Або заходь у наш Discord — кнопка вгорі вікна."):format(ns.GUILD_NAME))
     end
     if f.SetTitle then f:SetTitle(ns.TITLE) elseif f.TitleText then f.TitleText:SetText(ns.TITLE) end
     f.join:Show()

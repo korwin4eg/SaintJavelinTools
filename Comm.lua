@@ -79,6 +79,10 @@ ns.OnLoad(function()
 end)
 
 ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender)
+    if prefix == PREFIX and channel == "WHISPER" then
+        if Comm.OnWhisper then pcall(Comm.OnWhisper, text, sender) end
+        return
+    end
     if prefix ~= PREFIX or channel ~= "GUILD" or not ns.IsMember() then return end
     if ns.Secret(text) or ns.Secret(sender) or type(text) ~= "string" or type(sender) ~= "string" then return end
     sender = ns.Canon(sender)
@@ -205,3 +209,53 @@ end)
 
 -- say hello and ask who has the addon (after joining the guild mid-session)
 function Comm.Hello() announce(true) end
+
+-- ---------------------------------------------------------------------------
+-- players outside the guild who want to join: they cannot see the roster, so they ask a
+-- guild member's addon which officers are online ("WR"), and get the names back ("WO^a,b")
+-- ---------------------------------------------------------------------------
+
+local function whisper(text, target)
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) or not target then return end
+    pcall(C_ChatInfo.SendAddonMessage, PREFIX, text, "WHISPER", target)
+end
+
+local answered = {}        -- [asker] = GetTime() of my last answer
+local recruitWaiting       -- a callback while my own question is out
+
+function Comm.OnWhisper(text, sender)
+    if type(text) ~= "string" or type(sender) ~= "string" or ns.Secret(text) or ns.Secret(sender) then return end
+    if text == "WR" then
+        -- a member answers with the guild master and officers online now
+        if not ns.IsMember() or not (ns.EventsData and ns.EventsData.OnlineOfficers) then return end
+        if answered[sender] and GetTime() - answered[sender] < 10 then return end
+        answered[sender] = GetTime()
+        local names, out, size = ns.EventsData.OnlineOfficers(), {}, 3
+        for _, n in ipairs(names) do
+            n = ns.Clean(n, 48)
+            if size + #n + 1 > 240 then break end
+            out[#out + 1] = n
+            size = size + #n + 1
+        end
+        whisper("WO^" .. table.concat(out, ","), sender)
+    elseif text:sub(1, 3) == "WO^" or text == "WO" then
+        if not recruitWaiting then return end
+        local names = {}
+        for n in (text:sub(4) or ""):gmatch("[^,]+") do names[#names + 1] = n end
+        local cb = recruitWaiting
+        recruitWaiting = nil
+        cb(names)
+    end
+end
+
+-- ask these guild members (online, found with /who) for the officers online; cb(names or nil)
+function Comm.AskOfficers(members, cb, timeout)
+    recruitWaiting = cb
+    for i = 1, math.min(#members, 5) do whisper("WR", members[i]) end
+    C_Timer.After(timeout or 6, function()
+        if recruitWaiting == cb then
+            recruitWaiting = nil
+            cb(nil)
+        end
+    end)
+end
