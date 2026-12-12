@@ -531,10 +531,10 @@ function UI.AskCraft(e)
     local qty = math.max(1, sel.qty or 1)      -- "Скільки зробити"
     local text
     if R.Kind(sel.key, nil) == "ench" and not (c and c.item and c.item > 0) then
-        text = ("Привіт! Можеш зробити енчант %s%s? Реагенти можу принести."):format(what,
+        text = ("Привіт! Можеш зробити енчант %s%s?"):format(what,
             qty > 1 and (" " .. qty .. " " .. ((qty % 10 >= 2 and qty % 10 <= 4 and (qty % 100 < 12 or qty % 100 > 14)) and "рази" or "разів")) or "")
     else
-        text = ("Привіт! Можеш скрафтити %s x%d? Реагенти можу принести."):format(what, qty)
+        text = ("Привіт! Можеш скрафтити %s x%d?"):format(what, qty)
     end
     ns.Whisper(e.name, text)
 end
