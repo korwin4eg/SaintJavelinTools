@@ -202,7 +202,8 @@ function ns.ApplyGate()
             "Щоб вступити до %s, спершу треба вийти з неї."):format(ns.GUILD_NAME, other, ns.GUILD_NAME))
     else
         f.join.text:SetText(("Цей аддон працює лише для гільдії %s.\n\n" ..
-            "Хочеш до нас? Натисни кнопку, і %s отримає від тебе приватне повідомлення."):format(ns.GUILD_NAME, ns.RECRUITER))
+            "Хочеш до нас? Натисни кнопку, і %s отримає від тебе приватне повідомлення.\n\n" ..
+            "Або заходь у наш Discord — кнопка вгорі вікна."):format(ns.GUILD_NAME, ns.RECRUITER))
     end
     if f.SetTitle then f:SetTitle(ns.TITLE) elseif f.TitleText then f.TitleText:SetText(ns.TITLE) end
     f.join:Show()
@@ -304,6 +305,26 @@ function ns.CreateMainFrame()
     -- refresh: fetch everything again without /reload (title bar, next to close)
     local refresh = ns.UI.Button(f.TitleBar, "Оновити", 86, 20)
     refresh:SetPoint("RIGHT", f.CloseButton, "LEFT", -6, 0)
+
+    -- the guild's Discord: the game cannot open links, so the link is shown ready to copy
+    local discord = ns.UI.Button(f.TitleBar, "|cff8c9effDiscord|r", 76, 20)
+    discord:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
+    discord:SetScript("OnClick", function()
+        if ns.RecipesUI and ns.RecipesUI.ShowURL then
+            ns.RecipesUI.ShowURL(ns.DISCORD_URL, nil, "Discord гільдії " .. ns.GUILD_NAME)
+        else
+            ns.Print("Discord гільдії: " .. ns.DISCORD_URL)
+        end
+    end)
+    discord:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Discord гільдії " .. ns.GUILD_NAME)
+        GameTooltip:AddLine(ns.DISCORD_URL, 1, 1, 1)
+        GameTooltip:AddLine("Натисни, скопіюй посилання (Ctrl+C) і відкрий у браузері", 0.6, 0.6, 0.6, true)
+        GameTooltip:Show()
+    end)
+    discord:SetScript("OnLeave", GameTooltip_Hide)
+    f.discord = discord
     refresh:SetScript("OnClick", function() ns.RefreshAll() end)
     refresh:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -317,7 +338,7 @@ function ns.CreateMainFrame()
     -- scale of the addon's windows (title bar, left of "Оновити")
     local scaleBox = CreateFrame("Frame", nil, f.TitleBar)
     scaleBox:SetSize(220, 20)
-    scaleBox:SetPoint("RIGHT", refresh, "LEFT", -12, 0)
+    scaleBox:SetPoint("RIGHT", f.discord, "LEFT", -12, 0)
     local scaleLabel = scaleBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     scaleLabel:SetPoint("LEFT", 0, 0)
     scaleLabel:SetText("Масштаб")

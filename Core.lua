@@ -8,6 +8,7 @@ ns.TITLE = "|cff4da6ffSaint Javelin|r Tools"
 -- that whispers the guild master.
 ns.GUILD_NAME = "Saint Javelin"
 ns.RECRUITER = "Korwin Dru"
+ns.DISCORD_URL = "https://discord.gg/Hhj7mWJMK9"
 
 BINDING_HEADER_SAINTJAVELINTOOLS = "Saint Javelin Tools"
 BINDING_NAME_SAINTJAVELINTOOLS_TOGGLE = "Відкрити / закрити вікно гільдії"
