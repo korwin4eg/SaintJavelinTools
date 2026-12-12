@@ -202,3 +202,6 @@ ns.On("PLAYER_ENTERING_WORLD", function()
     -- say it again now and then, so members who log in later see us too
     C_Timer.NewTicker(600, function() if IsInGuild() then announce(false) end end)
 end)
+
+-- say hello and ask who has the addon (after joining the guild mid-session)
+function Comm.Hello() announce(true) end

@@ -274,8 +274,19 @@ local wasMember
 local function checkMembership()
     local now = ns.IsMember()
     if now ~= wasMember then
+        local joined = now and wasMember == false      -- joined the guild during this session
         wasMember = now
         ns.Fire("MEMBERSHIP_CHANGED", now)
+        -- the start-up sync ran while the addon was still off for this player: run it now
+        if joined then
+            C_Timer.After(3, function()
+                if not ns.IsMember() then return end
+                if ns.Comm and ns.Comm.Hello then ns.Comm.Hello() end
+                if ns.EventsData and ns.EventsData.Sync then ns.EventsData.Sync() end
+                if ns.RecipesData and ns.RecipesData.Sync then ns.RecipesData.Sync() end
+                if ns.Map and ns.Map.Share then ns.Map.Share(true) end
+            end)
+        end
     end
 end
 ns.CheckMembership = checkMembership

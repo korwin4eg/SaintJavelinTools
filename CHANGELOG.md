@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- A player accepted into the guild while already in game gets the guild's events, recipes and specs right away and shows up in the SJ column; before, that needed a relog or the refresh button, because the start-up sync ran while the addon was still off for them.
+
 ## 0.6.6
 - Recipes: each person is listed once per recipe. When a player comes from several sources, our own scan wins over a manual entry, which wins over the FojjiCore import; the counts in the recipe list follow the same rule.
 - Recipes: scanning works in WoW Forever's modern professions window (C_TradeSkillUI). Until now the scan read only the old window API, which returns nothing there, so no scans reached the guild book. Linked, guild and NPC profession views are not stored as your own.
