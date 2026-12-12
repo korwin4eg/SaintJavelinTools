@@ -92,15 +92,44 @@ end
 function ns.Whisper(name, text)
     if not name then return end
     if ChatFrameUtil and ChatFrameUtil.SendTell then
-        ChatFrameUtil.SendTell(name)
+        ChatFrameUtil.SendTell(name, DEFAULT_CHAT_FRAME)
     elseif ChatFrame_SendTell then
-        ChatFrame_SendTell(name)
+        ChatFrame_SendTell(name, DEFAULT_CHAT_FRAME)
     end
     if text and text ~= "" then
-        local eb = (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow())
-            or (ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow())
-        if eb and eb.Insert then eb:Insert(text) end
+        -- the chat box opens a moment later in some clients: type the text in on the next frame
+        C_Timer.After(0, function() ns.TypeInChat(text) end)
     end
+end
+
+-- the chat edit box that is open now (the names of these helpers differ between clients)
+local function activeChatBox()
+    local candidates = {
+        ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow(),
+        ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow(),
+        ChatFrameUtil and ChatFrameUtil.GetActiveChatEditBox and ChatFrameUtil.GetActiveChatEditBox(),
+        LAST_ACTIVE_CHAT_EDIT_BOX,
+        DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.editBox,
+        ChatFrame1EditBox,
+    }
+    for i = 1, 6 do
+        local eb = candidates[i]
+        if type(eb) == "table" and eb.Insert and eb.IsShown and eb:IsShown() then return eb end
+    end
+    return nil
+end
+
+function ns.TypeInChat(text)
+    local eb = activeChatBox()
+    if eb then
+        eb:Insert(text)
+        if eb.SetFocus then eb:SetFocus() end
+        return true
+    end
+    -- last resort: the game's own link insertion types into the open chat box too
+    if ChatEdit_InsertLink then return ChatEdit_InsertLink(text) end
+    if ChatFrameUtil and ChatFrameUtil.InsertLink then return ChatFrameUtil.InsertLink(text) end
+    return false
 end
 
 function ns.Invite(name)
