@@ -409,8 +409,21 @@ local function serSignup(s)
     return ("%s,%d,%d,%s,%d"):format(s.role or "D", s.class or 0, s.spec or 0, s.status or "Y", s.ts or 0)
 end
 
+-- descriptions: up to DESC_MAX bytes. The event message carries the first DESC_HEAD bytes
+-- (all that older addons know), the rest follows in "ED" parts. Events are compared on the head
+-- only: an edit always raises the revision, and a head from an older addon is no change.
+D.DESC_MAX, D.DESC_HEAD = 600, 100
+
+-- like ns.Clean, but commas and semicolons are fine in a description
+function D.CleanDesc(s, max)
+    if type(s) ~= "string" or ns.Secret(s) then return "" end
+    s = s:gsub("[%^|~]", " "):gsub("%c", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    return ns.Truncate(s, max or D.DESC_MAX)
+end
+
 local function serEvent(ev)
-    return table.concat({ ev.start or 0, ev.kind or "O", ev.creator or "", ev.title or "", ev.desc or "", ev.deleted and 1 or 0 }, "^")
+    return table.concat({ ev.start or 0, ev.kind or "O", ev.creator or "", ev.title or "",
+        ns.Truncate(ev.desc or "", D.DESC_HEAD), ev.deleted and 1 or 0 }, "^")
 end
 
 function D.SignupHash(ev)
@@ -475,7 +488,24 @@ local function eventLine(ev)
     if ev.deleted then
         return ("X^%s^%d^%s"):format(ev.id, ev.rev, ev.creator or "")
     end
-    return ("E^%s^%d^%d^%s^%s^%s^%s"):format(ev.id, ev.rev, ev.start, ev.kind, ev.creator or "", ev.title or "", ev.desc or "")
+    local desc = ev.desc or ""
+    local head = ns.Truncate(desc, D.DESC_HEAD)
+    local line = ("E^%s^%d^%d^%s^%s^%s^%s"):format(ev.id, ev.rev, ev.start, ev.kind, ev.creator or "", ev.title or "", head)
+    if #head < #desc then line = line .. "^" .. #D.DescParts(desc) end
+    return line
+end
+
+-- the whole description in parts that fit a message, cut between letters
+local PART = 180
+function D.DescParts(desc)
+    local parts, rest = {}, desc or ""
+    while #rest > 0 do
+        local p = ns.Truncate(rest, PART)
+        if p == "" then break end
+        parts[#parts + 1] = p
+        rest = rest:sub(#p + 1)
+    end
+    return parts
 end
 
 local function shortFor(name)
@@ -491,7 +521,16 @@ function D.SendFull(id, force, minGap)
     if not force and lastFull[id] and now - lastFull[id] < (minGap or 20) then return end
     lastFull[id] = now
 
-    if id ~= ROLES_ID then Comm.Send(eventLine(ev)) end
+    if id ~= ROLES_ID then
+        Comm.Send(eventLine(ev))
+        local desc = ev.desc or ""
+        if not ev.deleted and #desc > D.DESC_HEAD then
+            local parts = D.DescParts(desc)
+            for i, p in ipairs(parts) do
+                Comm.Send(("ED^%s^%d^%d^%d^%s"):format(id, ev.rev, i, #parts, p))
+            end
+        end
+    end
     if not ev.deleted then
         local head = "L^" .. id .. "^"
         local recs = {}
@@ -529,7 +568,7 @@ function D.Save(fields)
         kind = D.KIND[fields.kind] and fields.kind or "O",
         creator = old and old.creator or ns.Me(),
         title = ns.Clean(fields.title, 48),
-        desc = ns.Clean(fields.desc, 100),
+        desc = D.CleanDesc(fields.desc, D.DESC_MAX),
     }
     if ev.title == "" then return nil, "Вкажи назву" end
     D.ApplyEvent(ev)
@@ -574,10 +613,39 @@ end
 
 Comm.On("E", function(sender, p)
     local e = { id = p[2], rev = num(p[3]), start = num(p[4]), kind = p[5], creator = p[6],
-        title = ns.Clean(p[7], 48), desc = ns.Clean(p[8], 100) }
+        title = ns.Clean(p[7], 48), desc = D.CleanDesc(p[8], D.DESC_HEAD) }
     if e.rev <= 0 or e.start <= 0 or not D.KIND[e.kind] or e.title == "" then return end
     if not senderMayWriteEvent(sender, e.creator) then return end
+    -- the same revision can only differ in a cut description (older addons): keep ours
+    local cur = D.Store() and D.Store()[e.id]
+    if cur and cur.rev == e.rev and not cur.deleted and cur.start == e.start and cur.kind == e.kind
+        and cur.title == e.title then
+        return
+    end
     if D.ApplyEvent(e) then changed() end
+end)
+
+-- the rest of a long description: ED^id^rev^part^parts^text
+local descParts = {}        -- [id] = { rev, n, got = { [i] = text } }
+Comm.On("ED", function(sender, p)
+    local id, rev, i, n = p[2], num(p[3]), num(p[4]), num(p[5])
+    if not id or rev <= 0 or i < 1 or n < 1 or i > n or n > 8 then return end
+    local ev = D.Get(id)
+    if not ev or ev.rev ~= rev or ev.deleted then return end
+    if not senderMayWriteEvent(sender, ev.creator or "") then return end
+    local d = descParts[id]
+    if not d or d.rev ~= rev or d.n ~= n then
+        d = { rev = rev, n = n, got = {} }
+        descParts[id] = d
+    end
+    d.got[i] = (p[6] or ""):gsub("[%^|~]", " "):gsub("%c", " ")
+    for k = 1, n do if not d.got[k] then return end end
+    descParts[id] = nil
+    local full = D.CleanDesc(table.concat(d.got), D.DESC_MAX)
+    if full ~= ev.desc and #full >= #(ev.desc or "") then
+        ev.desc = full
+        changed()
+    end
 end)
 
 Comm.On("X", function(sender, p)

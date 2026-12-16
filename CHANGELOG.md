@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Events: descriptions up to 600 bytes (about 300 Ukrainian letters) instead of 100, typed in a box of several lines with a length counter; commas and semicolons are kept. The event message still carries the first 100 bytes for older addons, and the rest follows in extra parts. Event details show two lines of the description, the whole text on hover, and no longer run under the officer buttons.
+
 ## 0.6.7
 - Recipes: a "Запит" button next to every crafter opens a whisper with a ready request ("Привіт! Можеш скрафтити [item] x5?" or "Привіт! Можеш зробити енчант [enchant] 3 рази?"), using the amount from "Скільки зробити"; it is active only while that player is online.
 - "Хочу вступити до гільдії" now writes to the guild master and the officers who are online. The addon finds the guild's online members with /who and asks their addon (hidden whisper) which officers are online; when nobody is, the player is told to try again later.
