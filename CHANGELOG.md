@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Events: a player can only sign up in a role their class has (warlocks, mages, rogues and hunters only as DPS; priests and shamans as healer or DPS; warriors as tank or DPS; paladins and druids as anything). The other role buttons are greyed out, the officer menu offers only those roles, and older signups in an impossible role show under DPS.
 - Recipes: in recipe details the crafted item's name and every reagent are shown in their item quality colour.
 - Recipes: the BiS tab and its class choice are gone (not everybody has FojjiCore; the "BiS для" line in recipe details stays). Eight tabs in two rows instead: Blacksmithing, Leatherworking, Tailoring, Engineering, Енчанти, Зілля, Фласки, Cooking. Profession tabs group recipes into folding categories as in the profession window: Epic and Rare gear first, then gear by slot, then other items by type. Folding is kept per tab, the last tab is remembered.
 - Events: descriptions up to 600 bytes (about 300 Ukrainian letters) instead of 100, typed in a box of several lines with a length counter; commas and semicolons are kept. The event message still carries the first 100 bytes for older addons, and the rest follows in extra parts. Event details show two lines of the description, the whole text on hover, and no longer run under the officer buttons.

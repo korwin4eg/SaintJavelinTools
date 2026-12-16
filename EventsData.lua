@@ -282,6 +282,30 @@ for file, list in pairs(FOREVER_SPECS) do
     end
 end
 
+-- the roles a class can play, from its specs: a warlock, mage, rogue or hunter only deals
+-- damage, a druid can be anything. An unknown class may take any role.
+function D.ClassRoles(classID)
+    local list = ownSpecs[classID]
+    if not list then return { T = true, H = true, D = true } end
+    local roles = {}
+    for _, sp in ipairs(list) do roles[sp.role] = true end
+    return roles
+end
+
+function D.RoleAllowed(classID, role)
+    if not classID or classID == 0 then return true end
+    return D.ClassRoles(classID)[role] == true
+end
+
+-- a role the class can play, keeping the asked one when it can
+function D.FitRole(classID, role)
+    if D.RoleAllowed(classID, role) then return role end
+    local roles = D.ClassRoles(classID)
+    if roles.D then return "D" end
+    if roles.H then return "H" end
+    return "T"
+end
+
 local function knows(spellID)
     local api = (C_SpellBook and C_SpellBook.IsSpellKnown) or IsPlayerSpell or IsSpellKnown
     if not api then return false end
@@ -592,6 +616,7 @@ end
 -- sign someone up (yourself, or anyone when you are an officer)
 function D.SetSignup(id, name, role, classID, specID, status)
     if name ~= ns.Me() and not D.IAmOfficer() then return end
+    if role ~= "X" and not D.RoleAllowed(classID, role) then return end     -- no tank warlocks
     local ev = D.Get(id)
     if not ev then return end
     local cur = ev.signups[name]

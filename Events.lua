@@ -246,9 +246,11 @@ local function signupMenu(row)
             end
             local rl = root:CreateButton("Роль")
             for _, r in ipairs(D.ROLES) do
-                rl:CreateRadio(r.one, function() return e.s.role == r.key end, function()
-                    D.SetSignup(ev.id, e.name, r.key, e.s.class, e.s.spec, e.s.status)
-                end)
+                if D.RoleAllowed(e.s.class, r.key) then
+                    rl:CreateRadio(r.one, function() return e.s.role == r.key end, function()
+                        D.SetSignup(ev.id, e.name, r.key, e.s.class, e.s.spec, e.s.status)
+                    end)
+                end
             end
         end
     end)
@@ -337,9 +339,13 @@ local function roleButton(parent, role, onClick)
     b.ring:SetBlendMode("ADD")
     b.role = role
     b:SetScript("OnClick", onClick)
+    b:SetMotionScriptsWhileDisabled(true)
     b:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Роль: " .. D.ROLE[role].one)
+        if not self:IsEnabled() then
+            GameTooltip:AddLine("Твій клас не має такої ролі", 1, 0.4, 0.4)
+        end
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", GameTooltip_Hide)
@@ -650,7 +656,7 @@ function UI.LayoutOthers()
                 o.chips[used] = c
                 c.entry = e
                 local spec = e.specIcon and ("|T" .. e.specIcon .. ":13:13:0:0:64:64:5:59:5:59|t ") or ""
-                c.text:SetText((ROLE_INLINE[e.s.role] or "") .. " " .. spec .. ns.ColorName(ns.Short(e.name), e.classFile))
+                c.text:SetText((ROLE_INLINE[D.FitRole(e.s.class, e.s.role)] or "") .. " " .. spec .. ns.ColorName(ns.Short(e.name), e.classFile))
                 local cw = c.text:GetStringWidth() + 6
                 c:SetWidth(cw)
                 if x + cw > W and x > OTHER_INDENT then
@@ -738,7 +744,12 @@ function UI.RefreshDetails()
         my.spec = (mine and mine.spec ~= 0 and mine.spec) or (pick and pick.id) or nil
         my.role = (mine and mine.role) or (pick and pick.role) or (cur and cur.role) or "D"
     end
+    local myClass = select(3, UnitClass("player"))
+    my.role = D.FitRole(myClass, my.role)
     for key, rb in pairs(b.roles) do
+        local allowed = D.RoleAllowed(myClass, key)
+        rb:SetEnabled(allowed)
+        rb:SetAlpha(allowed and 1 or 0.3)
         rb.ring:SetShown(my.role == key)
         rb.icon:SetDesaturated(my.role ~= key)
     end
@@ -788,8 +799,9 @@ function UI.RefreshDetails()
             specName = sp and sp.name or "", specIcon = sp and sp.icon }
         if others[s.status] then
             table.insert(others[s.status], e)
-        elseif byRole[s.role] then
-            table.insert(byRole[s.role], e)
+        else
+            local role = s.role ~= "X" and D.FitRole(s.class, s.role) or s.role
+            if byRole[role] then table.insert(byRole[role], e) end
         end
     end
     for _, list in pairs(others) do table.sort(list, signupSort) end
