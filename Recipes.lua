@@ -66,9 +66,16 @@ local function enchCategory(name)
     return c or "Other"
 end
 
-local function collapsed()
-    ns.db.enchCollapsed = ns.db.enchCollapsed or {}
-    return ns.db.enchCollapsed
+-- folded categories, per tab: ns.db.recipeFold[tab][category] = true
+local function collapsed(tab)
+    ns.db.recipeFold = ns.db.recipeFold or {}
+    if ns.db.enchCollapsed then                       -- the enchant folding of 0.6.7
+        ns.db.recipeFold.ench = ns.db.recipeFold.ench or ns.db.enchCollapsed
+        ns.db.enchCollapsed = nil
+    end
+    tab = tab or sel.cat
+    ns.db.recipeFold[tab] = ns.db.recipeFold[tab] or {}
+    return ns.db.recipeFold[tab]
 end
 
 local function recipeRowClick(row)
@@ -137,49 +144,25 @@ local function initRecipeRow(row, d)
     row.sel:SetShown(d.key == sel.key)
 end
 
--- categories, as tabs: BiS (with a class/spec choice), enchants, potions, flasks
+-- tabs, two rows of four: the crafting professions (game data: English), then enchants,
+-- potions, flasks and cooking
 local CATS = {
-    { key = "bis", label = "BiS" },
+    { key = "164", label = "Blacksmithing", prof = 164 },
+    { key = "165", label = "Leatherworking", prof = 165 },
+    { key = "197", label = "Tailoring", prof = 197 },
+    { key = "202", label = "Engineering", prof = 202 },
     { key = "ench", label = "Енчанти" },
     { key = "potion", label = "Зілля" },
     { key = "flask", label = "Фласки" },
+    { key = "185", label = "Cooking", prof = 185 },
 }
-sel.cat, sel.bisSpec = "bis", "*"
-local function currentSection()
-    return sel.cat == "bis" and ("bis:" .. sel.bisSpec) or sel.cat
-end
-
-local function className(class)
-    return (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]) or class
-end
-
-local function bisLabel()
-    if sel.bisSpec == "*" then return "Усі класи" end
-    local sp = R.BIS_SPEC_NAME[sel.bisSpec]
-    if not sp then return sel.bisSpec end
-    return ("%s %s"):format(sp.name, ns.ColorName(className(sp.class), sp.class))
-end
-
-local function specMenu(btn)
-    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
-    MenuUtil.CreateContextMenu(btn, function(_, root)
-        local function radio(parent, key, text)
-            parent:CreateRadio(text, function() return sel.bisSpec == key end, function()
-                sel.bisSpec = key
-                UI.RefreshList()
-            end)
-        end
-        radio(root, "*", "Усі класи")
-        root:CreateDivider()
-        for _, c in ipairs(R.BIS_SPECS) do
-            local sub = root:CreateButton(ns.ColorName(className(c.class), c.class))
-            for _, sp in ipairs(c.specs) do radio(sub, sp[1], sp[2]) end
-        end
-    end)
-end
+local CAT_BY_KEY = {}
+for _, c in ipairs(CATS) do CAT_BY_KEY[c.key] = c end
+sel.cat = "164"
 
 local function selectCat(key)
     sel.cat = key
+    ns.db.recipeTab = key
     UI.RefreshList()
 end
 
@@ -189,13 +172,19 @@ local function buildLeft(p)
     left:SetPoint("BOTTOMLEFT")
     left:SetWidth(LEFT_W)
 
+    if ns.db.recipeTab and CAT_BY_KEY[ns.db.recipeTab] then sel.cat = ns.db.recipeTab end
     page.cats = {}
-    local tw = math.floor((LEFT_W - 6 - 3 * 4) / #CATS)
+    local perRow = 4
+    local tw = math.floor((LEFT_W - 6 - (perRow - 1) * 4) / perRow)
     for i, c in ipairs(CATS) do
         local t = ns.UI.Button(left)
         t:SetSize(tw, 24)
-        t:SetPoint("TOPLEFT", (i - 1) * (tw + 4), -2)
+        local col, line = (i - 1) % perRow, math.floor((i - 1) / perRow)
+        t:SetPoint("TOPLEFT", col * (tw + 4), -2 - line * 28)
         t:SetText(c.label)
+        -- long profession names: the whole width for the label
+        local fs = t:GetFontString()
+        if fs then fs:ClearAllPoints() fs:SetPoint("CENTER", 0, 0) fs:SetWidth(0) end
         t.key = c.key
         t:SetScript("OnClick", function(self) selectCat(self.key) end)
         page.cats[i] = t
@@ -207,24 +196,18 @@ local function buildLeft(p)
         search:SetAutoFocus(false)
     end
     search:SetSize(160, 20)
-    search:SetPoint("TOPLEFT", 6, -34)
+    search:SetPoint("TOPLEFT", 6, -62)
     if search.Instructions then search.Instructions:SetText("Пошук рецепта…") end
     search:HookScript("OnTextChanged", function() UI.RefreshList() end)
     page.search = search
 
-    local prof = ns.UI.Button(left)
-    prof:SetSize(184, 22)
-    prof:SetPoint("LEFT", search, "RIGHT", 8, 0)
-    prof:SetScript("OnClick", specMenu)
-    page.profBtn = prof
-
-    -- enchants: fold or unfold every category at once (same place as the class/spec choice)
+    -- fold or unfold every category of the tab at once
     local fold = ns.UI.Button(left)
     fold:SetSize(184, 22)
     fold:SetPoint("LEFT", search, "RIGHT", 8, 0)
     fold:SetScript("OnClick", function(self)
         local c = collapsed()
-        for _, cat in ipairs(page.enchCats or {}) do c[cat] = self.collapse and true or nil end
+        for _, cat in ipairs(page.groupCats or {}) do c[cat] = self.collapse and true or nil end
         UI.RefreshList()
     end)
     fold:Hide()
@@ -238,15 +221,15 @@ local function buildLeft(p)
     page.addBtn = add
 
     local total = left:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    total:SetPoint("TOPRIGHT", left, "TOPRIGHT", -4, -66)
+    total:SetPoint("TOPRIGHT", left, "TOPRIGHT", -4, -94)
     page.total = total
 
     local hdr = left:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hdr:SetPoint("TOPRIGHT", left, "TOPRIGHT", -20, -80)
+    hdr:SetPoint("TOPRIGHT", left, "TOPRIGHT", -20, -108)
     hdr:SetText("онлайн / усього")
 
     local box = CreateFrame("Frame", nil, left, "WowScrollBoxList")
-    box:SetPoint("TOPLEFT", 0, -92)
+    box:SetPoint("TOPLEFT", 0, -120)
     box:SetPoint("BOTTOMRIGHT", -14, 78)
     local bar = CreateFrame("EventFrame", nil, left, "MinimalScrollBar")
     bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 4, 0)
@@ -364,59 +347,56 @@ function UI.RefreshList()
         return online, total
     end
 
-    local section = currentSection()
-    local bis = section:match("^bis:(.+)$")
-    if bis then
-        -- crafted items of BiS lists: the ones guild members can make first, then the rest in grey
-        for _, b in ipairs(R.BisRecipes(bis)) do
-            local name = R.RecipeName(b.key)
+    local section = sel.cat
+    local tab = CAT_BY_KEY[section]
+    for key, r in pairs(index) do
+        local inTab
+        if tab and tab.prof then
+            inTab = R.ProfOf(key, r) == tab.prof
+        else
+            inTab = R.Kind(key, r) == section
+        end
+        if inTab then
+            local name = R.RecipeName(key)
             if matches(name) then
-                local online, total = counts(index[b.key])
-                local tag = (R.SLOT_NAME[b.slot] or b.slot) .. (b.rank > 1 and (" #" .. b.rank) or " BiS")
-                if bis == "*" then
-                    local n = 0
-                    for _ in pairs(b.specs) do n = n + 1 end
-                    tag = (R.SLOT_NAME[b.slot] or b.slot) .. ", спеків: " .. n
-                end
-                list[#list + 1] = { key = b.key, name = name, online = online, total = total, tag = tag,
-                    slotOrder = R.SLOT_ORDER[b.slot] or 99, rank = b.rank }
+                local online, total = counts(r)
+                list[#list + 1] = { key = key, name = name, online = online, total = total }
             end
         end
-        table.sort(list, function(a, b)
-            if (a.total > 0) ~= (b.total > 0) then return a.total > 0 end
-            if a.slotOrder ~= b.slotOrder then return a.slotOrder < b.slotOrder end
-            if a.rank ~= b.rank then return a.rank < b.rank end
-            return a.name < b.name
-        end)
-    else
-        for key, r in pairs(index) do
-            if R.Kind(key, r) == section then
-                local name = R.RecipeName(key)
-                if matches(name) then
-                    local online, total = counts(r)
-                    list[#list + 1] = { key = key, name = name, online = online, total = total }
-                end
-            end
+    end
+    table.sort(list, function(a, b) return a.name < b.name end)
+    local recipeCount = #list
+
+    -- categories: enchants by the slot in their name, profession items by quality, slot or type
+    local catOf, rankOf
+    if section == "ench" then
+        catOf = function(e) return enchCategory(e.name) end
+        rankOf = function(c)
+            if c == "Other" then return 100 end
+            return ENCH_RANK[c] or 50
         end
-        table.sort(list, function(a, b) return a.name < b.name end)
-        if section == "ench" then
-            -- group under category headers; a search shows every match, folded or not
-            local groups, cats = {}, {}
-            for _, e in ipairs(list) do
-                local c = enchCategory(e.name)
-                if not groups[c] then groups[c] = {} cats[#cats + 1] = c end
-                table.insert(groups[c], e)
-            end
+    elseif tab and tab.prof then
+        catOf = function(e) return R.ItemCategory(e.key) or "Other" end
+        rankOf = R.GroupRank
+    end
+    page.groupCats = nil
+    if catOf then
+        local groups, cats = {}, {}
+        for _, e in ipairs(list) do
+            local c = catOf(e)
+            if not groups[c] then groups[c] = {} cats[#cats + 1] = c end
+            table.insert(groups[c], e)
+        end
+        if #cats > 1 then
             table.sort(cats, function(a, b)
-                local ra, rb = ENCH_RANK[a] or 50, ENCH_RANK[b] or 50
-                if a == "Other" then ra = 100 end
-                if b == "Other" then rb = 100 end
+                local ra, rb = rankOf(a), rankOf(b)
                 if ra ~= rb then return ra < rb end
                 return a < b
             end)
-            local fold = collapsed()
+            -- a search shows every match, folded or not
+            local fold = collapsed(section)
             local grouped = {}
-            page.enchCats = cats
+            page.groupCats = cats
             for _, c in ipairs(cats) do
                 local folded = fold[c] and q == ""
                 grouped[#grouped + 1] = { header = true, cat = c, n = #groups[c], collapsed = folded }
@@ -424,35 +404,25 @@ function UI.RefreshList()
                     for _, e in ipairs(groups[c]) do grouped[#grouped + 1] = e end
                 end
             end
-            page.recipeCount = #list
             list = grouped
         end
     end
 
-    -- tabs and the BiS class/spec choice
+    -- tabs and the fold-all button
     for _, t in ipairs(page.cats) do
         if t.key == sel.cat then t:LockHighlight() else t:UnlockHighlight() end
     end
-    page.profBtn:SetText(bisLabel())
-    page.profBtn:SetShown(bis ~= nil)
-    page.profBtn:SetEnabled(R.BisAvailable())
-    local isEnch = section == "ench"
-    page.foldBtn:SetShown(isEnch and page.enchCats ~= nil and #page.enchCats > 0)
-    if isEnch then
-        local fold, anyOpen = collapsed(), false
-        for _, c in ipairs(page.enchCats or {}) do if not fold[c] then anyOpen = true end end
+    local cats = page.groupCats
+    page.foldBtn:SetShown(cats ~= nil)
+    if cats then
+        local fold, anyOpen = collapsed(section), false
+        for _, c in ipairs(cats) do if not fold[c] then anyOpen = true end end
         page.foldBtn.collapse = anyOpen
         page.foldBtn:SetText(anyOpen and "Згорнути всі" or "Розгорнути всі")
     end
-    local shown = isEnch and (page.recipeCount or 0) or #list
-    if not isEnch then page.enchCats, page.recipeCount = nil, nil end
-    page.total:SetText(("Рецептів: %d"):format(shown))
+    page.total:SetText(("Рецептів: %d"):format(recipeCount))
     if #list == 0 then
-        if bis then
-            page.empty:SetText(R.BisAvailable() and "У цих BiS-списках нема предметів, які крафтяться." or
-                "BiS-списки запрацюють після встановлення аддона FojjiCore (разом із модулем FojjiCore_BiS).\n" ..
-                "Решта вкладок працює і без нього.")
-        elseif raw ~= "" then
+        if raw ~= "" then
             page.empty:SetText("Нічого не знайдено.")
         else
             page.empty:SetText("Тут поки нічого: ніхто з гільдії цього не вміє.")

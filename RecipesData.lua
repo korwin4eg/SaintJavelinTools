@@ -1070,6 +1070,54 @@ function R.ProfOf(key, entry)
     for _, e in ipairs(entry and entry.crafters or {}) do return e.prof end
 end
 
+-- ---------------------------------------------------------------------------
+-- categories of crafted items, as in the profession window: epic and rare gear on their own,
+-- then gear by slot, then everything else by item type (game data: English)
+-- ---------------------------------------------------------------------------
+
+local SLOT_GROUP = {
+    INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder", INVTYPE_CLOAK = "Back",
+    INVTYPE_CHEST = "Chest", INVTYPE_ROBE = "Chest", INVTYPE_BODY = "Shirt", INVTYPE_TABARD = "Tabard",
+    INVTYPE_WRIST = "Wrist", INVTYPE_HAND = "Hands", INVTYPE_WAIST = "Waist", INVTYPE_LEGS = "Legs",
+    INVTYPE_FEET = "Feet", INVTYPE_FINGER = "Finger", INVTYPE_TRINKET = "Trinket",
+    INVTYPE_WEAPON = "One-Hand", INVTYPE_WEAPONMAINHAND = "Main Hand", INVTYPE_WEAPONOFFHAND = "Off Hand",
+    INVTYPE_2HWEAPON = "Two-Hand", INVTYPE_SHIELD = "Shield", INVTYPE_HOLDABLE = "Held In Off-hand",
+    INVTYPE_RANGED = "Ranged", INVTYPE_RANGEDRIGHT = "Ranged", INVTYPE_THROWN = "Ranged", INVTYPE_RELIC = "Relic",
+    INVTYPE_AMMO = "Ammo", INVTYPE_BAG = "Bag", INVTYPE_QUIVER = "Bag",
+}
+local GROUP_ORDER = { "Epic", "Rare", "Head", "Neck", "Shoulder", "Back", "Chest", "Shirt", "Tabard", "Wrist",
+    "Hands", "Waist", "Legs", "Feet", "Finger", "Trinket", "One-Hand", "Main Hand", "Off Hand", "Two-Hand",
+    "Shield", "Held In Off-hand", "Ranged", "Relic", "Ammo", "Bag" }
+local GROUP_RANK = {}
+for i, g in ipairs(GROUP_ORDER) do GROUP_RANK[g] = i end
+
+-- sort order of a category: gear first, then item types by name, "Other" last
+function R.GroupRank(cat)
+    if cat == "Other" then return 1000 end
+    return GROUP_RANK[cat] or 500
+end
+
+-- the category of a recipe's item; nil while the game is still loading the item
+function R.ItemCategory(key)
+    local c = R.Catalog(key)
+    local item = c and c.item
+    if not item or item == 0 then return "Other" end
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, name, _, quality, _, _, _, subType, _, equipLoc = pcall(getInfo, item)
+    if not ok or not name then
+        loadItem(item)
+        return nil
+    end
+    local slot = equipLoc and equipLoc ~= "" and SLOT_GROUP[equipLoc]
+    if slot or (equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE" and equipLoc ~= "INVTYPE_NON_EQUIP") then
+        if quality == 4 then return "Epic" end
+        if quality == 3 then return "Rare" end
+        return slot or (_G[equipLoc] ~= nil and tostring(_G[equipLoc])) or "Other"
+    end
+    if type(subType) == "string" and subType ~= "" and not ns.Secret(subType) then return subType end
+    return "Other"
+end
+
 -- "ench", "potion", "flask" or nil
 function R.Kind(key, entry)
     local prof = R.ProfOf(key, entry)
