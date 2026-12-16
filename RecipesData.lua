@@ -240,6 +240,39 @@ function R.ItemName(id)
     return name
 end
 
+-- an item's quality (0 grey .. 5 legendary) and its colour, or nil while the item is loading
+function R.ItemQuality(id)
+    if not id or id == 0 then return nil end
+    local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+    if not q then
+        local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local ok, name, _, quality = pcall(getInfo, id)
+        if ok and name then q = quality else loadItem(id) end
+    end
+    return q
+end
+
+function R.QualityColor(q)
+    if q == nil then return nil end
+    if C_Item and C_Item.GetItemQualityColor then
+        local ok, r, g, b = pcall(C_Item.GetItemQualityColor, q)
+        if ok and r then return r, g, b end
+    end
+    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    if c then return c.r, c.g, c.b end
+    if GetItemQualityColor then
+        local r, g, b = GetItemQualityColor(q)
+        if r then return r, g, b end
+    end
+    return nil
+end
+
+-- paint a font string in the colour of an item's quality (yellow-white default otherwise)
+function R.PaintQuality(fs, id, dr, dg, db)
+    local r, g, b = R.QualityColor(R.ItemQuality(id))
+    if r then fs:SetTextColor(r, g, b) else fs:SetTextColor(dr or 1, dg or 1, db or 1) end
+end
+
 function R.ItemIcon(id)
     if not id or id == 0 then return nil end
     return (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))

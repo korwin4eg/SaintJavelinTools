@@ -878,6 +878,12 @@ function UI.RefreshDetails()
 
     b.icon:SetTexture(R.RecipeIcon(sel.key))
     b.title:SetText(R.RecipeName(sel.key))
+    -- the crafted item's quality colour; enchants and unknown items keep the gold title
+    do
+        local cat = R.Catalog(sel.key)
+        if cat and cat.item and cat.item > 0 then R.PaintQuality(b.title, cat.item, 1, 0.82, 0)
+        else b.title:SetTextColor(1, 0.82, 0) end
+    end
     local prof = c and R.PROF[c.prof]
     if not prof then
         for _, e in ipairs(entry.crafters) do prof = R.PROF[e.prof] break end
@@ -898,6 +904,7 @@ function UI.RefreshDetails()
                 btn.itemID = rg.id
                 btn.icon:SetTexture(R.ItemIcon(rg.id) or 134400)
                 btn.name:SetText(rg.name or ("#" .. rg.id))
+                R.PaintQuality(btn.name, rg.id)
                 local enough = rg.have >= rg.need
                 btn.have:SetText(("%sмаєш %d|r / треба %d"):format(enough and "|cff20ff20" or "|cffff6060", rg.have, rg.need))
                 local unit, src = R.Price(rg.id)
