@@ -1151,6 +1151,124 @@ function R.ItemCategory(key)
     return "Other"
 end
 
+-- ---------------------------------------------------------------------------
+-- cooking: grouped by the stat its "Well Fed" buff gives, read from the item's Use: text
+-- (game data: English, as the client is enUS)
+-- ---------------------------------------------------------------------------
+
+-- checked in this order; a buff with several stats is named by all of them
+local FOOD_STATS = {
+    { "Healing Power",  { "healing power", "healing done", "increases healing", "increase healing", "bonus healing" } },
+    { "Spell Power",    { "spell power", "spell damage", "damage and healing done by magical spells", "damage done by spells" } },
+    { "Attack Power",   { "attack power" } },
+    { "Hit",            { "hit rating", "chance to hit" } },
+    { "Crit",           { "critical strike", "crit rating", "critical hit" } },
+    { "Haste",          { "haste" } },
+    { "Mana Regen",     { "mana every 5", "mana per 5", "mp5", "mana regen" } },
+    { "Health Regen",   { "health every 5", "health per 5", "hp5" } },
+    { "Strength",       { "strength" } },
+    { "Agility",        { "agility" } },
+    { "Intellect",      { "intellect" } },
+    { "Spirit",         { "spirit" } },
+    { "Stamina",        { "stamina" } },
+    { "Resistance",     { "resistance" } },
+    { "Armor",          { "armor" } },
+    { "Defense",        { "defense" } },
+}
+local FOOD_RANK = {}
+for i, s in ipairs(FOOD_STATS) do FOOD_RANK[s[1]] = i end
+local FOOD_TAIL = { ["Food"] = 900, ["Drink"] = 901, ["Food & Drink"] = 902, ["Special"] = 903, ["Other"] = 1000 }
+
+local foodCache, spellLoading = {}, {}
+
+local function spellLoaded()
+    itemsArrived()
+end
+
+-- the Use: text of an item, or nil while the game is still loading it
+local function useText(item)
+    local spellID
+    local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+    if getSpell then
+        local ok, _, id = pcall(getSpell, item)
+        if ok then spellID = id end
+    end
+    if spellID and not ns.Secret(spellID) then
+        local getDesc = (C_Spell and C_Spell.GetSpellDescription) or GetSpellDescription
+        local ok, d = pcall(getDesc, spellID)
+        if ok and type(d) == "string" and not ns.Secret(d) and d ~= "" then return d end
+        if not spellLoading[spellID] and Spell and Spell.CreateFromSpellID then
+            spellLoading[spellID] = true
+            local ok2, sp = pcall(Spell.CreateFromSpellID, Spell, spellID)
+            if ok2 and sp and sp.ContinueOnSpellLoad then
+                sp:ContinueOnSpellLoad(function() spellLoading[spellID] = nil spellLoaded() end)
+            end
+            C_Timer.After(5, function() spellLoading[spellID] = nil end)
+        end
+    end
+    -- fallback: the tooltip's lines
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local ok, data = pcall(C_TooltipInfo.GetItemByID, item)
+        if ok and type(data) == "table" and data.lines then
+            for _, l in ipairs(data.lines) do
+                local t = l.leftText
+                if type(t) == "string" and not ns.Secret(t) and t:find("^Use:") then return t end
+            end
+        end
+    end
+    return nil
+end
+
+-- the category of a dish by its buff; "Food"/"Drink"/"Food & Drink" with no buff,
+-- "Special" for anything else; nil while the game is still loading it
+function R.FoodCategory(key)
+    local c = R.Catalog(key)
+    local item = c and c.item
+    if not item or item == 0 then return "Other" end
+    if foodCache[item] then return foodCache[item] end
+    local text = useText(item)
+    if not text then
+        loadItem(item)
+        return nil
+    end
+    local t = text:lower()
+    local cat
+    local fed = t:find("well fed", 1, true)
+    if fed then
+        -- only the buff's own sentence: "...well fed and gain 44 Healing Power for 15 min."
+        local buff = t:sub(fed)
+        buff = buff:match("^(.-)%.%s") or buff
+        local found = {}
+        for _, s in ipairs(FOOD_STATS) do
+            for _, word in ipairs(s[2]) do
+                if buff:find(word, 1, true) then found[#found + 1] = s[1] break end
+            end
+        end
+        -- "Healing Power" and "Spell Power" both match "damage and healing done by magical spells"
+        if #found > 1 and found[1] == "Healing Power" and found[2] == "Spell Power"
+            and buff:find("damage and healing", 1, true) then
+            table.remove(found, 1)
+        end
+        cat = #found > 0 and table.concat(found, " & ") or "Special"
+    else
+        local hp = t:find("health", 1, true)
+        local mana = t:find("mana", 1, true)
+        if hp and mana then cat = "Food & Drink"
+        elseif hp then cat = "Food"
+        elseif mana then cat = "Drink"
+        else cat = "Special" end
+    end
+    foodCache[item] = cat
+    return cat
+end
+
+-- stat groups in FOOD_STATS order (by their first stat), then plain food, drinks, the rest
+function R.FoodRank(cat)
+    if FOOD_TAIL[cat] then return FOOD_TAIL[cat] end
+    local first = cat:match("^(.-) & ") or cat
+    return FOOD_RANK[first] or 800
+end
+
 -- "ench", "potion", "flask" or nil
 function R.Kind(key, entry)
     local prof = R.ProfOf(key, entry)

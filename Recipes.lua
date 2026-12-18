@@ -375,6 +375,9 @@ function UI.RefreshList()
             if c == "Other" then return 100 end
             return ENCH_RANK[c] or 50
         end
+    elseif tab and tab.prof == 185 then
+        catOf = function(e) return R.FoodCategory(e.key) or "Other" end
+        rankOf = R.FoodRank
     elseif tab and tab.prof then
         catOf = function(e) return R.ItemCategory(e.key) or "Other" end
         rankOf = R.GroupRank
