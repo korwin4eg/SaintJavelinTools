@@ -1186,6 +1186,35 @@ local function spellLoaded()
 end
 
 -- the Use: text of an item, or nil while the game is still loading it
+-- a spell's description, or nil while the game is still loading it
+local function spellDesc(spellID)
+    if not spellID or ns.Secret(spellID) then return nil end
+    local getDesc = (C_Spell and C_Spell.GetSpellDescription) or GetSpellDescription
+    if not getDesc then return nil end
+    local ok, d = pcall(getDesc, spellID)
+    if ok and type(d) == "string" and not ns.Secret(d) and d ~= "" then return d end
+    if not spellLoading[spellID] and Spell and Spell.CreateFromSpellID then
+        spellLoading[spellID] = true
+        local ok2, sp = pcall(Spell.CreateFromSpellID, Spell, spellID)
+        if ok2 and sp and sp.ContinueOnSpellLoad then
+            sp:ContinueOnSpellLoad(function() spellLoading[spellID] = nil spellLoaded() end)
+        end
+        C_Timer.After(5, function() spellLoading[spellID] = nil end)
+    end
+    return nil
+end
+
+-- the largest number in a text, durations and "every 5 sec" left out
+local function biggestNumber(text)
+    local nums = text:gsub("for %d+ %a+", ""):gsub("every %d+ %a+", "")
+    local best = 0
+    for n in nums:gmatch("%d[%d,%.]*") do
+        local v = tonumber((n:gsub("[,%.]", ""))) or 0
+        if v > best then best = v end
+    end
+    return best
+end
+
 local function useText(item)
     local spellID
     local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
@@ -1193,19 +1222,8 @@ local function useText(item)
         local ok, _, id = pcall(getSpell, item)
         if ok then spellID = id end
     end
-    if spellID and not ns.Secret(spellID) then
-        local getDesc = (C_Spell and C_Spell.GetSpellDescription) or GetSpellDescription
-        local ok, d = pcall(getDesc, spellID)
-        if ok and type(d) == "string" and not ns.Secret(d) and d ~= "" then return d end
-        if not spellLoading[spellID] and Spell and Spell.CreateFromSpellID then
-            spellLoading[spellID] = true
-            local ok2, sp = pcall(Spell.CreateFromSpellID, Spell, spellID)
-            if ok2 and sp and sp.ContinueOnSpellLoad then
-                sp:ContinueOnSpellLoad(function() spellLoading[spellID] = nil spellLoaded() end)
-            end
-            C_Timer.After(5, function() spellLoading[spellID] = nil end)
-        end
-    end
+    local d = spellDesc(spellID)
+    if d then return d end
     -- fallback: the tooltip's lines
     if C_TooltipInfo and C_TooltipInfo.GetItemByID then
         local ok, data = pcall(C_TooltipInfo.GetItemByID, item)
@@ -1251,13 +1269,7 @@ function R.FoodCategory(key)
         end
         cat = #found > 0 and table.concat(found, " & ") or "Special"
         -- the size of the buff: the largest number in its sentence, durations and "every 5 sec" left out
-        local nums = buff:gsub("for %d+ %a+", ""):gsub("every %d+ %a+", "")
-        local best = 0
-        for n in nums:gmatch("%d[%d,%.]*") do
-            local v = tonumber((n:gsub("[,%.]", ""))) or 0
-            if v > best then best = v end
-        end
-        foodAmount[item] = best
+        foodAmount[item] = biggestNumber(buff)
     else
         local hp = t:find("health", 1, true)
         local mana = t:find("mana", 1, true)
@@ -1277,6 +1289,33 @@ function R.FoodAmount(key)
     if not item or item == 0 then return 0 end
     if not foodCache[item] then R.FoodCategory(key) end
     return foodAmount[item] or 0
+end
+
+-- enchants: the stat from the name ("Enchant Boots - Minor Agility" -> "Agility", rank words
+-- left out) and its size from the spell's description ("...increase Agility by 7." -> 7)
+local RANK_WORDS = { Minor = true, Lesser = true, Greater = true, Superior = true, Major = true,
+    Mighty = true, Excellent = true, Strong = true, Exceptional = true, Improved = true }
+local enchStat, enchAmount = {}, {}
+function R.EnchantStat(key, name)
+    if enchStat[key] then return enchStat[key] end
+    local suffix = type(name) == "string" and name:match(" %- (.+)$") or name or ""
+    local words = {}
+    for w in suffix:gmatch("%S+") do
+        if not RANK_WORDS[w] then words[#words + 1] = w end
+    end
+    local stat = #words > 0 and table.concat(words, " ") or suffix
+    enchStat[key] = stat
+    return stat
+end
+function R.EnchantAmount(key)
+    if enchAmount[key] then return enchAmount[key] end
+    local c = R.Catalog(key)
+    local _, id = splitKey(key)
+    local spell = (c and c.spell and c.spell ~= 0 and c.spell) or id
+    local d = spellDesc(tonumber(spell))
+    if not d then return 0 end
+    enchAmount[key] = biggestNumber(d)
+    return enchAmount[key]
 end
 
 -- stat groups in FOOD_STATS order (by their first stat), then plain food, drinks, the rest

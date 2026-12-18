@@ -371,6 +371,17 @@ function UI.RefreshList()
             if a.amount ~= b.amount then return a.amount > b.amount end
             return a.name < b.name
         end)
+    elseif section == "ench" then
+        -- enchants: by stat, the biggest first, then by name
+        for _, e in ipairs(list) do
+            e.stat = R.EnchantStat(e.key, e.name)
+            e.amount = R.EnchantAmount(e.key)
+        end
+        table.sort(list, function(a, b)
+            if a.stat ~= b.stat then return a.stat < b.stat end
+            if a.amount ~= b.amount then return a.amount > b.amount end
+            return a.name < b.name
+        end)
     else
         table.sort(list, function(a, b) return a.name < b.name end)
     end
