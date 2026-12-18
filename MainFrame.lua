@@ -209,30 +209,27 @@ ns.On("WHO_LIST_UPDATE", function()
     cb(readWho())
 end)
 
--- must run from a click: the game allows /who searches only then
+-- the /who itself is sent by the secure join button (a macro): the modern client blocks SendWho
+-- from addon code even on a click. Here we only wait for its answer.
+local WHO_QUERY = ('g-"%s"'):format(ns.GUILD_NAME)
 local function findGuildOnline(cb)
     local F = C_FriendList
-    local query = ('g-"%s"'):format(ns.GUILD_NAME)
     whoFriendsShown = FriendsFrame and FriendsFrame:IsShown()
     whoPending = cb
-    if F and F.SetWhoToUi then pcall(F.SetWhoToUi, true) elseif SetWhoToUI then pcall(SetWhoToUI, 1) end
     whoChat = {}
-    -- "Social" origin: the answer goes to the who list (WHO_LIST_UPDATE), not only to the chat
-    local origin = Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Social or 1
-    local ok = false
-    local err
-    if F and F.SendWho then ok, err = pcall(F.SendWho, query, origin) elseif SendWho then ok, err = pcall(SendWho, query) end
-    ns.Comm.JoinLog(("/who sent: %s, origin %s, ok %s%s"):format(query, tostring(origin), tostring(ok), err and (", " .. tostring(err)) or ""))
-    if not ok then whoPending = nil cb(nil) return end
+    if F and F.SetWhoToUi then pcall(F.SetWhoToUi, true) elseif SetWhoToUI then pcall(SetWhoToUI, 1) end
+    ns.Comm.JoinLog("/who sent by the button: " .. WHO_QUERY)
     C_Timer.After(8, function()
         if whoPending == cb then
             whoPending = nil
-            -- no list, but the game may have printed the answer in the chat
-            local F2 = C_FriendList
-            local okN, n1, n2 = pcall(F2 and F2.GetNumWhoResults or GetNumWhoResults)
-            ns.Comm.JoinLog(("/who timed out: query %s, results now %s/%s, system lines %d")
-                :format(query, tostring(okN and n1), tostring(okN and n2), whoChat and whoChat.lines or 0))
-            if whoChat and whoChat.done then cb(whoChat) else cb(nil) end
+            local okN, n1, n2 = pcall(F and F.GetNumWhoResults or GetNumWhoResults)
+            ns.Comm.JoinLog(("/who timed out: results now %s/%s, system lines %d")
+                :format(tostring(okN and n1), tostring(okN and n2), whoChat and whoChat.lines or 0))
+            -- the list may be there without the event
+            local list = readWho()
+            if okN and (n1 or 0) > 0 then cb(list)
+            elseif whoChat and whoChat.done then cb(whoChat)
+            else cb(nil) end
         end
     end)
 end
@@ -350,23 +347,37 @@ local function buildJoinPanel(f)
     text:SetSpacing(3)
     p.text = text
 
-    local btn = ns.UI.Button(box, "Хочу вступити до гільдії", 240, 30)
-    btn:SetPoint("TOP", text, "BOTTOM", 0, -18)
-    btn:SetScript("OnClick", function(self)
-        self:Disable()
+    -- a secure macro button: the game lets only it send the /who; our part runs just before it.
+    -- Protected frames may not hang on text, so it sits at a fixed place in the box.
+    local btn = ns.UI.Button(box, "Хочу вступити до гільдії", 240, 30, nil, "SecureActionButtonTemplate")
+    btn:SetPoint("TOP", box, "TOP", 0, -252)
+    btn:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
+    btn:SetAttribute("type", "macro")
+    btn:SetAttribute("macrotext", "/who " .. WHO_QUERY)
+    btn:HookScript("PreClick", function(self, button, down)
+        -- the action runs once, on the press or the release as the game is set; so do we
+        local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
+        if (down and true or false) ~= (useDown and true or false) then return end
+        if self.busy then return end
+        self.busy = true
         p.note:SetText("Шукаю, хто з гільдії зараз онлайн…")
         requestJoin(function(text)
             p.note:SetText(text)
-            C_Timer.After(30, function() self:Enable() end)
+            -- no new search for 30 seconds: the macro is switched off meanwhile
+            if not InCombatLockdown() then self:SetAttribute("type", nil) self:Disable() end
+            C_Timer.After(30, function()
+                self.busy = false
+                if not InCombatLockdown() then self:SetAttribute("type", "macro") self:Enable() end
+            end)
         end)
     end)
-    btn:SetScript("OnEnter", function(self)
+    btn:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:AddLine("Приватне повідомлення гільд-майстру та офіцерам, які зараз онлайн")
         GameTooltip:AddLine(joinMessage(), 1, 1, 1, true)
         GameTooltip:Show()
     end)
-    btn:SetScript("OnLeave", GameTooltip_Hide)
+    btn:HookScript("OnLeave", GameTooltip_Hide)
     p.button = btn
 
     local note = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
