@@ -198,6 +198,7 @@ local function readWho()
 end
 
 ns.On("WHO_LIST_UPDATE", function()
+    if whoPending then ns.Comm.JoinLog("WHO_LIST_UPDATE") end
     if not whoPending then return end
     local cb = whoPending
     whoPending = nil
@@ -219,12 +220,18 @@ local function findGuildOnline(cb)
     -- "Social" origin: the answer goes to the who list (WHO_LIST_UPDATE), not only to the chat
     local origin = Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Social or 1
     local ok = false
-    if F and F.SendWho then ok = pcall(F.SendWho, query, origin) elseif SendWho then ok = pcall(SendWho, query) end
+    local err
+    if F and F.SendWho then ok, err = pcall(F.SendWho, query, origin) elseif SendWho then ok, err = pcall(SendWho, query) end
+    ns.Comm.JoinLog(("/who sent: %s, origin %s, ok %s%s"):format(query, tostring(origin), tostring(ok), err and (", " .. tostring(err)) or ""))
     if not ok then whoPending = nil cb(nil) return end
     C_Timer.After(8, function()
         if whoPending == cb then
             whoPending = nil
             -- no list, but the game may have printed the answer in the chat
+            local F2 = C_FriendList
+            local okN, n1, n2 = pcall(F2 and F2.GetNumWhoResults or GetNumWhoResults)
+            ns.Comm.JoinLog(("/who timed out: query %s, results now %s/%s, system lines %d")
+                :format(query, tostring(okN and n1), tostring(okN and n2), whoChat and whoChat.lines or 0))
             if whoChat and whoChat.done then cb(whoChat) else cb(nil) end
         end
     end)
@@ -233,6 +240,8 @@ end
 -- the same answer as chat lines: "[Name]: Level 60 Human Warrior <Saint Javelin> - Zone", then "N players total"
 ns.On("CHAT_MSG_SYSTEM", function(_, msg)
     if not whoPending or not whoChat or type(msg) ~= "string" or ns.Secret(msg) then return end
+    whoChat.lines = (whoChat.lines or 0) + 1
+    if whoChat.lines <= 6 then ns.Comm.JoinLog("system line: " .. msg:gsub("|", "!")) end
     local name = msg:match("|Hplayer:([^|:]+)")
     if name and msg:find("<" .. ns.GUILD_NAME .. ">", 1, true) then
         if not ns.SameChar(name, ns.Me()) then whoChat[#whoChat + 1] = name end
@@ -591,4 +600,13 @@ end
 function ns.Toggle()
     local f = ns.CreateMainFrame()
     if f:IsShown() then f:Hide() else ns.Show() end
+end
+
+-- the game refusing our /who (it needs a click) shows up here
+for _, ev in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+    ns.On(ev, function(event, addon, func)
+        if whoPending and ns.Comm and ns.Comm.JoinLog then
+            ns.Comm.JoinLog(("%s: %s %s"):format(event, tostring(addon), tostring(func)))
+        end
+    end)
 end
