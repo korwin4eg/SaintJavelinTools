@@ -364,7 +364,16 @@ function UI.RefreshList()
             end
         end
     end
-    table.sort(list, function(a, b) return a.name < b.name end)
+    if tab and tab.prof == 185 then
+        -- cooking: the biggest buff first, then by name
+        for _, e in ipairs(list) do e.amount = R.FoodAmount(e.key) end
+        table.sort(list, function(a, b)
+            if a.amount ~= b.amount then return a.amount > b.amount end
+            return a.name < b.name
+        end)
+    else
+        table.sort(list, function(a, b) return a.name < b.name end)
+    end
     local recipeCount = #list
 
     -- categories: enchants by the slot in their name, profession items by quality, slot or type

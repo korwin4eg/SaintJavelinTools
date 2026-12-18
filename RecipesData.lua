@@ -1179,7 +1179,7 @@ local FOOD_RANK = {}
 for i, s in ipairs(FOOD_STATS) do FOOD_RANK[s[1]] = i end
 local FOOD_TAIL = { ["Food"] = 900, ["Drink"] = 901, ["Food & Drink"] = 902, ["Special"] = 903, ["Other"] = 1000 }
 
-local foodCache, spellLoading = {}, {}
+local foodCache, foodAmount, spellLoading = {}, {}, {}
 
 local function spellLoaded()
     itemsArrived()
@@ -1250,6 +1250,14 @@ function R.FoodCategory(key)
             table.remove(found, 1)
         end
         cat = #found > 0 and table.concat(found, " & ") or "Special"
+        -- the size of the buff: the largest number in its sentence, durations and "every 5 sec" left out
+        local nums = buff:gsub("for %d+ %a+", ""):gsub("every %d+ %a+", "")
+        local best = 0
+        for n in nums:gmatch("%d[%d,%.]*") do
+            local v = tonumber((n:gsub("[,%.]", ""))) or 0
+            if v > best then best = v end
+        end
+        foodAmount[item] = best
     else
         local hp = t:find("health", 1, true)
         local mana = t:find("mana", 1, true)
@@ -1260,6 +1268,15 @@ function R.FoodCategory(key)
     end
     foodCache[item] = cat
     return cat
+end
+
+-- how much the dish's buff gives (0 without a buff or while loading)
+function R.FoodAmount(key)
+    local c = R.Catalog(key)
+    local item = c and c.item
+    if not item or item == 0 then return 0 end
+    if not foodCache[item] then R.FoodCategory(key) end
+    return foodAmount[item] or 0
 end
 
 -- stat groups in FOOD_STATS order (by their first stat), then plain food, drinks, the rest
