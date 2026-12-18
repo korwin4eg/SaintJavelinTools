@@ -144,6 +144,38 @@ local function sendChat(text, target)
     if send then send(text, "WHISPER", nil, target) end
 end
 
+-- whisper someone and tell whether it went through: the game answers an undeliverable
+-- whisper with a system line ("No player named ... is currently playing.")
+local notFound
+local function notFoundPattern()
+    if notFound == nil then
+        local fmt = ERR_CHAT_PLAYER_NOT_FOUND_S
+        notFound = type(fmt) == "string" and ("^" .. fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$") or false
+    end
+    return notFound
+end
+local watching           -- { name, cb } while a checked whisper waits
+ns.On("CHAT_MSG_SYSTEM", function(_, msg)
+    local w = watching
+    if not w or type(msg) ~= "string" or ns.Secret(msg) then return end
+    local pat = notFoundPattern()
+    local who = pat and msg:match(pat)
+    if who and (ns.SameChar(who, w.name) or ns.FirstName(who) == ns.FirstName(w.name)) then
+        watching = nil
+        w.cb(false)
+    end
+end)
+function ns.WhisperChecked(name, text, cb)
+    watching = { name = name, cb = cb }
+    sendChat(text, name)
+    C_Timer.After(2, function()
+        if watching and watching.cb == cb then
+            watching = nil
+            cb(true)
+        end
+    end)
+end
+
 local function readWho()
     local out = {}
     local F = C_FriendList
@@ -193,34 +225,59 @@ end
 -- the whole request; done(text for the panel)
 local function requestJoin(done)
     findGuildOnline(function(online)
-        if not online or #online == 0 then
+        local log = ns.Comm.JoinLog
+        if not online then
+            log("/who: no answer from the game")
+            done("|cffff6060Гра не відповіла на пошук гравців (/who). Спробуй ще раз за кілька секунд.|r")
+            return
+        end
+        log("/who: " .. #online .. " online in the guild: " .. table.concat(online, ", "))
+        if #online == 0 then
             done("|cffff6060На жаль, зараз нікого з гільдії немає онлайн. Спробуй пізніше.|r")
             return
         end
-        -- shuffle, so the same members are not always asked
-        for i = #online, 2, -1 do local j = math.random(i) online[i], online[j] = online[j], online[i] end
-        ns.Comm.AskOfficers(online, function(officers)
-            if officers and #officers > 0 then
-                local sent = {}
-                for i = 1, math.min(#officers, 6) do
-                    sendChat(joinMessage(), officers[i])
-                    sent[#sent + 1] = "|cffffd100" .. ns.Short(officers[i]) .. "|r"
-                end
-                done("Повідомлення надіслано: " .. table.concat(sent, ", ") .. ". Чекай на відповідь у грі.")
-            elseif officers then
-                done("|cffff6060На жаль, зараз нікого з офіцерів гільдії немає онлайн. Спробуй пізніше.|r")
-            else
-                -- nobody with the addon answered: the guild master, if /who shows him online
-                for _, n in ipairs(online) do
-                    if ns.SameChar(n, ns.RECRUITER) then
-                        sendChat(joinMessage(), n)
-                        done("Повідомлення надіслано |cffffd100" .. ns.RECRUITER .. "|r. Чекай на відповідь у грі.")
-                        return
+        -- 1. the guild master first: if /who shows him, whisper him and make sure it arrived
+        local gm
+        for _, n in ipairs(online) do
+            if ns.SameChar(n, ns.RECRUITER) then gm = n break end
+        end
+        local function askOfficers()
+            -- 2. otherwise the officers online, named by a guild member's addon
+            for i = #online, 2, -1 do local j = math.random(i) online[i], online[j] = online[j], online[i] end
+            ns.Comm.AskOfficers(online, function(officers, replies)
+                local stats = ("|cff8c8c8c(у гільдії онлайн: %d, відповіли аддони: %d)|r"):format(#online, replies or 0)
+                if officers and #officers > 0 then
+                    local sent = {}
+                    for i = 1, math.min(#officers, 6) do
+                        sendChat(joinMessage(), officers[i])
+                        sent[#sent + 1] = "|cffffd100" .. ns.Short(officers[i]) .. "|r"
                     end
+                    log("sent the join message to " .. table.concat(officers, ", "))
+                    done("Повідомлення надіслано: " .. table.concat(sent, ", ") .. ". Чекай на відповідь у грі.\n" .. stats)
+                elseif officers then
+                    log("replies: no officers online")
+                    done("|cffff6060На жаль, зараз нікого з офіцерів гільдії немає онлайн. Спробуй пізніше.|r\n" .. stats)
+                else
+                    log("nobody answered")
+                    done("|cffff6060Ніхто з гільдії не відповів на запит аддона. Спробуй пізніше або напиши в наш Discord.|r\n" .. stats)
                 end
-                done("|cffff6060На жаль, зараз нікого з офіцерів гільдії немає онлайн. Спробуй пізніше.|r")
-            end
-        end)
+            end)
+        end
+        if gm then
+            log("guild master online: " .. gm .. ", whispering")
+            ns.WhisperChecked(gm, joinMessage(), function(delivered)
+                if delivered then
+                    log("guild master: delivered")
+                    done("Повідомлення надіслано гільд-майстру |cffffd100" .. ns.Short(gm) .. "|r. Чекай на відповідь у грі.")
+                else
+                    log("guild master: not delivered, asking for officers")
+                    askOfficers()
+                end
+            end)
+        else
+            log("guild master not online, asking for officers")
+            askOfficers()
+        end
     end)
 end
 

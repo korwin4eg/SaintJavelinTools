@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Joining the guild: the request goes to the guild master first when /who shows him online, and only when he is not there (or the whisper does not arrive) to the officers online. Answers from every member asked are collected for a few seconds instead of taking the first one, members refresh the roster before answering, and the result shows how many guild members are online and how many addons answered. Each attempt is logged in the saved variables for troubleshooting.
+
 ## 0.6.8
 - Events: a player can only sign up in a role their class has (warlocks, mages, rogues and hunters only as DPS; priests and shamans as healer or DPS; warriors as tank or DPS; paladins and druids as anything). The other role buttons are greyed out, the officer menu offers only those roles, and older signups in an impossible role show under DPS.
 - Recipes: in recipe details the crafted item's name and every reagent are shown in their item quality colour.

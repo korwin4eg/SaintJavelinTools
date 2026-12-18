@@ -80,7 +80,10 @@ end)
 
 ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender)
     if prefix == PREFIX and channel == "WHISPER" then
-        if Comm.OnWhisper then pcall(Comm.OnWhisper, text, sender) end
+        if Comm.OnWhisper then
+            local ok, err = pcall(Comm.OnWhisper, text, sender)
+            if not ok then geterrorhandler()(err) end
+        end
         return
     end
     if prefix ~= PREFIX or channel ~= "GUILD" or not ns.IsMember() then return end
@@ -221,41 +224,73 @@ local function whisper(text, target)
 end
 
 local answered = {}        -- [asker] = GetTime() of my last answer
-local recruitWaiting       -- a callback while my own question is out
+local recruitWaiting       -- { cb, names = {}, replies = n } while my own question is out
+
+-- a short log of the last join requests, kept in the saved variables for troubleshooting
+local function joinLog(line)
+    if not ns.db then return end
+    ns.db.joinLog = ns.db.joinLog or {}
+    table.insert(ns.db.joinLog, date("%m-%d %H:%M:%S ") .. line)
+    while #ns.db.joinLog > 40 do table.remove(ns.db.joinLog, 1) end
+end
+Comm.JoinLog = joinLog
 
 function Comm.OnWhisper(text, sender)
     if type(text) ~= "string" or type(sender) ~= "string" or ns.Secret(text) or ns.Secret(sender) then return end
     if text == "WR" then
-        -- a member answers with the guild master and officers online now
-        if not ns.IsMember() or not (ns.EventsData and ns.EventsData.OnlineOfficers) then return end
+        -- a member answers with the guild master and officers online now, from a fresh roster
+        if not ns.IsMember() or not (ns.EventsData and ns.EventsData.OnlineOfficers) then
+            joinLog("WR from " .. sender .. ": not answered (not a member)")
+            return
+        end
         if answered[sender] and GetTime() - answered[sender] < 10 then return end
         answered[sender] = GetTime()
-        local names, out, size = ns.EventsData.OnlineOfficers(), {}, 3
-        for _, n in ipairs(names) do
-            n = ns.Clean(n, 48)
-            if size + #n + 1 > 240 then break end
-            out[#out + 1] = n
-            size = size + #n + 1
-        end
-        whisper("WO^" .. table.concat(out, ","), sender)
+        if ns.RequestRoster then pcall(ns.RequestRoster) end
+        C_Timer.After(1.5, function()
+            local names, out, size = ns.EventsData.OnlineOfficers(), {}, 3
+            for _, n in ipairs(names) do
+                n = ns.Clean(n, 48)
+                if size + #n + 1 > 240 then break end
+                out[#out + 1] = n
+                size = size + #n + 1
+            end
+            joinLog("WR from " .. sender .. ": answered " .. (#out > 0 and table.concat(out, ", ") or "(nobody)"))
+            whisper("WO^" .. table.concat(out, ","), sender)
+        end)
     elseif text:sub(1, 3) == "WO^" or text == "WO" then
-        if not recruitWaiting then return end
-        local names = {}
-        for n in (text:sub(4) or ""):gmatch("[^,]+") do names[#names + 1] = n end
-        local cb = recruitWaiting
-        recruitWaiting = nil
-        cb(names)
+        local w = recruitWaiting
+        if not w then return end
+        w.replies = w.replies + 1
+        local got = {}
+        for n in (text:sub(4) or ""):gmatch("[^,]+") do
+            got[#got + 1] = n
+            if not w.seen[ns.Canon(n)] then
+                w.seen[ns.Canon(n)] = true
+                w.names[#w.names + 1] = n
+            end
+        end
+        joinLog("WO from " .. sender .. ": " .. (#got > 0 and table.concat(got, ", ") or "(nobody)"))
+        -- everyone asked has answered: no need to wait longer
+        if w.replies >= w.asked and Comm.FinishAsk then Comm.FinishAsk(w) end
     end
 end
 
--- ask these guild members (online, found with /who) for the officers online; cb(names or nil)
+function Comm.FinishAsk(w)
+    if recruitWaiting ~= w then return end
+    recruitWaiting = nil
+    if w.replies == 0 then w.cb(nil) else w.cb(w.names, w.replies) end
+end
+
+-- ask these guild members (online, found with /who) for the officers online; collects every
+-- answer for a few seconds and calls cb(names, replies) — or cb(nil) when nobody answered
 function Comm.AskOfficers(members, cb, timeout)
-    recruitWaiting = cb
-    for i = 1, math.min(#members, 5) do whisper("WR", members[i]) end
-    C_Timer.After(timeout or 6, function()
-        if recruitWaiting == cb then
-            recruitWaiting = nil
-            cb(nil)
-        end
-    end)
+    local w = { cb = cb, names = {}, seen = {}, replies = 0, asked = math.min(#members, 5) }
+    recruitWaiting = w
+    local asked = {}
+    for i = 1, w.asked do
+        whisper("WR", members[i])
+        asked[#asked + 1] = members[i]
+    end
+    joinLog("asked " .. table.concat(asked, ", "))
+    C_Timer.After(timeout or 6, function() Comm.FinishAsk(w) end)
 end
