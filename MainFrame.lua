@@ -138,6 +138,7 @@ end
 
 local whoPending           -- callback(list of guild members online) while our /who is out
 local whoFriendsShown
+local whoChat             -- guild members from /who lines in the chat
 
 local function sendChat(text, target)
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
@@ -214,21 +215,55 @@ local function findGuildOnline(cb)
     whoFriendsShown = FriendsFrame and FriendsFrame:IsShown()
     whoPending = cb
     if F and F.SetWhoToUi then pcall(F.SetWhoToUi, true) elseif SetWhoToUI then pcall(SetWhoToUI, 1) end
+    whoChat = {}
+    -- "Social" origin: the answer goes to the who list (WHO_LIST_UPDATE), not only to the chat
+    local origin = Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Social or 1
     local ok = false
-    if F and F.SendWho then ok = pcall(F.SendWho, query) elseif SendWho then ok = pcall(SendWho, query) end
+    if F and F.SendWho then ok = pcall(F.SendWho, query, origin) elseif SendWho then ok = pcall(SendWho, query) end
     if not ok then whoPending = nil cb(nil) return end
     C_Timer.After(8, function()
-        if whoPending == cb then whoPending = nil cb(nil) end
+        if whoPending == cb then
+            whoPending = nil
+            -- no list, but the game may have printed the answer in the chat
+            if whoChat and whoChat.done then cb(whoChat) else cb(nil) end
+        end
     end)
 end
+
+-- the same answer as chat lines: "[Name]: Level 60 Human Warrior <Saint Javelin> - Zone", then "N players total"
+ns.On("CHAT_MSG_SYSTEM", function(_, msg)
+    if not whoPending or not whoChat or type(msg) ~= "string" or ns.Secret(msg) then return end
+    local name = msg:match("|Hplayer:([^|:]+)")
+    if name and msg:find("<" .. ns.GUILD_NAME .. ">", 1, true) then
+        if not ns.SameChar(name, ns.Me()) then whoChat[#whoChat + 1] = name end
+        return
+    end
+    if msg:find("^%d+ players? total") or msg:find("^%d+ player total") then
+        whoChat.done = true
+        local cb = whoPending
+        whoPending = nil
+        local out = {}
+        for i, n in ipairs(whoChat) do out[i] = n end
+        cb(out)
+    end
+end)
 
 -- the whole request; done(text for the panel)
 local function requestJoin(done)
     findGuildOnline(function(online)
         local log = ns.Comm.JoinLog
         if not online then
-            log("/who: no answer from the game")
-            done("|cffff6060Гра не відповіла на пошук гравців (/who). Спробуй ще раз за кілька секунд.|r")
+            -- without /who we can still try the guild master directly
+            log("/who: no answer from the game, whispering the guild master directly")
+            ns.WhisperChecked(ns.RECRUITER, joinMessage(), function(delivered)
+                if delivered then
+                    log("guild master: delivered")
+                    done("Повідомлення надіслано гільд-майстру |cffffd100" .. ns.Short(ns.RECRUITER) .. "|r. Чекай на відповідь у грі.")
+                else
+                    log("guild master: not delivered")
+                    done("|cffff6060Гра не відповіла на пошук гравців (/who), а гільд-майстра зараз немає в грі. Спробуй ще раз за хвилину або напиши в наш Discord.|r")
+                end
+            end)
             return
         end
         log("/who: " .. #online .. " online in the guild: " .. table.concat(online, ", "))
