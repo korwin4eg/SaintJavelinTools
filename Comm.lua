@@ -22,8 +22,23 @@ local function locked()
     return C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() == true or false
 end
 
+-- for /sjt status: what the game says to our messages, and what we hear
+Comm.stats = { sent = 0, failed = 0, heard = 0 }
+
+local function resultName(result)
+    if type(result) == "number" and Enum and Enum.SendAddonMessageResult then
+        for k, v in pairs(Enum.SendAddonMessageResult) do
+            if v == result then return k end
+        end
+    end
+    return tostring(result)
+end
+
 local function sendOne(text)
     local result = C_ChatInfo.SendAddonMessage(PREFIX, text, "GUILD")
+    local st = Comm.stats
+    st.last = resultName(result)
+    if result == nil or result == true or result == 0 then st.sent = st.sent + 1 else st.failed = st.failed + 1 end
     if result == false then return false end
     if type(result) == "number" and Enum and Enum.SendAddonMessageResult then
         local r = Enum.SendAddonMessageResult
@@ -91,6 +106,8 @@ ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender)
     sender = ns.Canon(sender)
     if not sender or ns.SameChar(sender, ns.Me()) then return end    -- our own messages come back too
     local tag = text:match("^(%a+)%^") or text:match("^(%a+)$")
+    Comm.stats.heard = Comm.stats.heard + 1
+    Comm.stats.lastFrom = sender
     Comm.Seen(sender)
     local fn = tag and handlers[tag]
     if not fn then return end
@@ -293,4 +310,18 @@ function Comm.AskOfficers(members, cb, timeout)
     end
     joinLog("asked " .. table.concat(asked, ", "))
     C_Timer.After(timeout or 6, function() Comm.FinishAsk(w) end)
+end
+
+-- a short report for troubleshooting: "/sjt status"
+function Comm.Status()
+    local st = Comm.stats
+    local u = 0
+    for _ in pairs(users()) do u = u + 1 end
+    local g = GetGuildInfo and GetGuildInfo("player")
+    ns.Print(("версія %s; гільдія: %s; у гільдії: %s; аддон бачить тебе учасником: %s")
+        :format(Comm.Version(), tostring(g), tostring(IsInGuild()), ns.IsMember() and "так" or "|cffff6060ні|r"))
+    ns.Print(("надіслано: %d, не пройшло: %d, остання відповідь гри: %s; у черзі: %d")
+        :format(st.sent, st.failed, tostring(st.last or "—"), #queue))
+    ns.Print(("отримано від інших: %d (останнє від %s); відомих користувачів аддона: %d")
+        :format(st.heard, tostring(st.lastFrom or "—"), u))
 end

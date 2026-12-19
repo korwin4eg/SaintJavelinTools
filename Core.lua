@@ -426,6 +426,8 @@ SlashCmdList.SAINTJAVELINTOOLS = function(msg)
         ns.Print(ns.db.minimap.hide and "кнопку біля мінікарти сховано" or "кнопку біля мінікарти показано")
     elseif msg == "refresh" or msg == "оновити" then
         ns.RefreshAll()
+    elseif msg == "status" or msg == "стан" then
+        if ns.Comm and ns.Comm.Status then ns.Comm.Status() end
     elseif msg == "reset" then
         ns.db.pos, ns.db.size = nil, nil
         if ns.UI and ns.UI.SetScale then ns.UI.SetScale(1) end
@@ -436,7 +438,7 @@ SlashCmdList.SAINTJAVELINTOOLS = function(msg)
         end
         ns.Print("позицію, розмір і масштаб вікна скинуто")
     else
-        ns.Print("/sjt — вікно гільдії; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt reset — скинути позицію, розмір і масштаб")
+        ns.Print("/sjt — вікно гільдії; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt status — стан зв'язку з гільдією; /sjt reset — скинути позицію, розмір і масштаб")
     end
 end
 

@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- New command /sjt status: shows whether the addon sees you as a guild member, how many messages it sent and received, and what the game answered to the last one, to find out why a member does not sync.
+
 ## 0.6.9
 - Joining the guild: the request goes to the guild master first when /who shows him online, and only when he is not there (or the whisper does not arrive) to the officers online. Answers from every member asked are collected for a few seconds instead of taking the first one, members refresh the roster before answering, and the result shows how many guild members are online and how many addons answered. Each attempt is logged in the saved variables for troubleshooting.
 - Recipes: the Cooking tab groups dishes by the stat of their "Well Fed" buff (Healing Power, Spell Power, Attack Power, Hit, Crit, Mana Regen, Strength, Agility, Intellect, Spirit, Stamina and so on; a buff with several stats is named by all of them), read from the item's Use: text, the biggest buff first within each group. Food without a buff goes under Food, Drink or Food & Drink, anything else under Special.
