@@ -17,7 +17,7 @@ local DOT_OFF = "|TInterface\\FriendsFrame\\StatusIcon-Offline:12:12|t"
 -- ---------------------------------------------------------------------------
 
 local urlBox
-function UI.ShowURL(url, what, title)
+function UI.ShowURL(url, what, title, hint)
     if not url then return end
     if not urlBox then
         local f = ns.UI.Window("SaintJavelinToolsURLFrame", UIParent, 460, 120, { strata = "DIALOG" })
@@ -40,6 +40,7 @@ function UI.ShowURL(url, what, title)
     end
     urlBox.url = url
     urlBox:SetTitle(title or ("Wowhead: " .. (what or "")))
+    urlBox.hint:SetText(hint or "Ctrl+C — скопіювати, потім встав у браузер")
     urlBox.edit:SetText(url)
     urlBox:Show()
     urlBox.edit:SetFocus()

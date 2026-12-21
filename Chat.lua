@@ -175,6 +175,28 @@ local function build(p)
         end
     end)
     smf:SetScript("OnHyperlinkClick", function(self, link, text, button)
+        -- player names get our own menu: the game's player menu opened from addon code can't
+        -- copy the name (CopyToClipboard is forbidden then) and can be blocked in other ways
+        local who = link:match("^player:([^:]+)")
+        if who then
+            if button == "RightButton" and MenuUtil and MenuUtil.CreateContextMenu then
+                MenuUtil.CreateContextMenu(self, function(_, root)
+                    root:CreateTitle(ns.Short(who))
+                    root:CreateButton("Шепнути", function() ns.Whisper(who) end)
+                    root:CreateButton("Запросити в групу", function() ns.InviteToGroup(who) end)
+                    root:CreateButton("Копіювати нік", function()
+                        if ns.UI.ShowURL then
+                            ns.UI.ShowURL(ns.Short(who), nil, "Нік гравця", "Ctrl+C — скопіювати")
+                        end
+                    end)
+                end)
+            elseif IsModifiedClick and IsModifiedClick("CHATLINK") then
+                ns.TypeInChat(ns.Short(who))
+            else
+                ns.Whisper(who)
+            end
+            return
+        end
         if SetItemRef then SetItemRef(link, text, button, self) end
     end)
     smf:SetScript("OnHyperlinkEnter", function(self, link)
