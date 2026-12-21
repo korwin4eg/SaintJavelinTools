@@ -133,6 +133,11 @@ function Pin:OnMouseLeave()
     GameTooltip:Hide()
 end
 
+-- the canvas asks every new pin to pass some mouse buttons through (SetPassThroughButtons).
+-- That call is blocked for addon code in combat and with a gamepad; our pins need none of it.
+-- Defined here, so the base pin method copied in attach() does not replace it.
+function Pin:CheckMouseButtonPassthrough() end
+
 local function makeProvider()
     if not (MapCanvasDataProviderMixin and CreateFromMixins) then return nil end
     local P = CreateFromMixins(MapCanvasDataProviderMixin)
@@ -159,8 +164,7 @@ local function makeProvider()
     function P:OnMapChanged()
         self:RefreshAllData()
     end
-    -- the map canvas would call SetPassThroughButtons on each new pin, which is blocked for
-    -- addon code in combat; our pins need no click pass-through
+    -- the provider's own pass-through check: not needed either
     function P:CheckMouseButtonPassthrough() end
     return P
 end

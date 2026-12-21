@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Map: guild members' pins no longer make the game block "SetPassThroughButtons" when the world map opens (it happened with a gamepad connected).
 - New command /sjt status: shows whether the addon sees you as a guild member, how many messages it sent and received, and what the game answered to the last one, to find out why a member does not sync.
 
 ## 0.6.9
