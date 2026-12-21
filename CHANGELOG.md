@@ -1,6 +1,6 @@
 # Saint Javelin Tools
 
-## Unreleased
+## 0.6.10
 - Guild roster: "Запросити в групу" stays in the right-click menu for members who are offline, greyed out, so it no longer seems to disappear; it is not shown for yourself.
 - Guild chat tab: a right click on a player's name opens the addon's own menu (whisper, invite to group, copy the name) instead of the game's player menu, whose "Copy name" the game forbids when an addon opens it; a left click whispers, Shift+click types the name into the chat.
 - Map: guild members' pins no longer make the game block "SetPassThroughButtons" when the world map opens (it happened with a gamepad connected).
