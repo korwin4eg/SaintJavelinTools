@@ -178,8 +178,11 @@ local function openMenu(row)
     MenuUtil.CreateContextMenu(row, function(_, root)
         root:CreateTitle(ns.ColorName(d.name, d.classFile) .. " |cff8c8c8c— " .. d.rank .. "|r")
         root:CreateButton("Шепнути", function() ns.Whisper(d.full) end)
-        if d.online then
-            root:CreateButton("Запросити в групу", function() ns.Invite(d.full) end)
+        if not ns.SameChar(d.full, ns.Me()) then
+            -- always in the menu, so it is clear where it went: greyed out while they are offline
+            local inv = root:CreateButton(d.online and "Запросити в групу" or "Запросити в групу (не в грі)",
+                function() ns.Invite(d.full) end)
+            if not d.online and inv.SetEnabled then inv:SetEnabled(false) end
         end
     end)
 end
