@@ -60,7 +60,7 @@ function R.Fetch()
                 rankIndex = tonumber(rankIndex) or 99,
                 level = tonumber(level) or 0,
                 classLocal = str(classLocal),
-                classFile = type(classFile) == "string" and classFile or nil,
+                classFile = ns.Plain(classFile),
                 zone = on and str(zone) or lastOnlineText(i),
                 away = on and 0 or lastOnlineHours(i),
                 note = str(note),

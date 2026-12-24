@@ -68,8 +68,15 @@ function ns.SameChar(a, b)
     return false
 end
 
+-- a plain (not secret) string, or nil: the game hides some values in combat and instances,
+-- and such a value can't be joined into text
+function ns.Plain(v)
+    if type(v) ~= "string" or ns.Secret(v) then return nil end
+    return v
+end
+
 function ns.ClassColor(classFile)
-    if type(classFile) ~= "string" then return nil end
+    if not ns.Plain(classFile) then return nil end
     if C_ClassColor and C_ClassColor.GetClassColor then
         local ok, c = pcall(C_ClassColor.GetClassColor, classFile)
         if ok and c then return c end
@@ -83,8 +90,11 @@ local function hex(c)
 end
 
 function ns.ColorName(name, classFile)
+    name = ns.Plain(name) or "?"
     local c = ns.ClassColor(classFile)
-    if c then return "|cff" .. hex(c) .. name .. "|r" end
+    if c and not (ns.Secret(c.r) or ns.Secret(c.g) or ns.Secret(c.b)) then
+        return "|cff" .. hex(c) .. name .. "|r"
+    end
     return name
 end
 

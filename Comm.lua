@@ -94,6 +94,8 @@ ns.OnLoad(function()
 end)
 
 ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender)
+    -- hidden values (boss fights, some instances) can be neither compared nor read: skip them
+    if ns.Secret(prefix) or ns.Secret(text) or ns.Secret(channel) or ns.Secret(sender) then return end
     if prefix == PREFIX and channel == "WHISPER" then
         if Comm.OnWhisper then
             local ok, err = pcall(Comm.OnWhisper, text, sender)

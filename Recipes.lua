@@ -1086,7 +1086,7 @@ local function rosterMembers(filter)
         local name, _, _, level, _, _, _, _, online, _, classFile, _, _, mobile = GetGuildRosterInfo(i)
         local c = ns.Canon(name)
         if c and (f == "" or c:find(f, 1, true) or lower(c):find(lf, 1, true)) then
-            out[#out + 1] = { name = c, class = classFile, level = level, online = (online and not mobile) and true or false }
+            out[#out + 1] = { name = c, class = ns.Plain(classFile), level = (not ns.Secret(level)) and level or nil, online = (online and not mobile) and true or false }
         end
     end
     table.sort(out, function(a, b)
