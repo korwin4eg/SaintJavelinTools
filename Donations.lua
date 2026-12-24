@@ -394,13 +394,10 @@ end
 local function makeButton()
     local f = bankFrame()
     if button or not f then return end
-    button = ns.UI.Button(f, "Тижневий внесок", 190, 22)
-    local anchor = _G.GuildBankFrameDepositButton or (f.DepositButton)
-    if anchor then
-        button:SetPoint("RIGHT", anchor, "LEFT", -6, 0)
-    else
-        button:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, -2)
-    end
+    button = ns.UI.Button(f, "Тижневий внесок", 200, 24)
+    -- under the window, on the right: the tabs (Guild Bank, Log, Money Log, Info) are on the left
+    button:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -6, -4)
+    button:SetFrameStrata(f:GetFrameStrata())
     button:SetFrameLevel(f:GetFrameLevel() + 10)
     -- a soft pulsing glow while this week's donation is not made yet
     local glow = button:CreateTexture(nil, "BACKGROUND")
@@ -434,13 +431,21 @@ local function makeButton()
     button:SetScript("OnLeave", GameTooltip_Hide)
 end
 
-ns.On("GUILDBANKFRAME_OPENED", function()
+-- the bank window opened / closed. The modern client signals it in more than one way
+-- (its own event, the interaction manager, the window itself), so all of them lead here
+-- and a repeat is harmless.
+local function bankOpened()
+    if bankOpen then return end
     bankOpen = true
     myMoney = GetMoney()
     local m = GetGuildBankMoney and GetGuildBankMoney()
     bankMoney = (type(m) == "number" and not ns.Secret(m)) and m or nil
     if not ns.IsMember() then return end
     C_Timer.After(0, function()
+        if not bankFrame() and not N.toldNoFrame then
+            N.toldNoFrame = true
+            ns.Print("не знайшов вікно гільд-банку, кнопку внеску не додано. Внески через Deposit все одно зараховуються.")
+        end
         makeButton()
         if button then
             N.UpdateBankButton()
@@ -452,9 +457,35 @@ ns.On("GUILDBANKFRAME_OPENED", function()
         local tabs = (MAX_GUILDBANK_TABS or 8) + 1
         pcall(QueryGuildBankLog, tabs)
     end
-end)
+end
 
-ns.On("GUILDBANKFRAME_CLOSED", function()
+local function bankClosed()
     bankOpen = false
     myDrop, bankRise = nil, nil
+end
+
+local GUILD_BANKER = (Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.GuildBanker) or 10
+
+ns.On("GUILDBANKFRAME_OPENED", bankOpened)
+ns.On("GUILDBANKFRAME_CLOSED", bankClosed)
+ns.On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(_, kind)
+    if kind == GUILD_BANKER then bankOpened() end
 end)
+ns.On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
+    if kind == GUILD_BANKER then bankClosed() end
+end)
+
+-- and the window itself: Blizzard_GuildBankUI loads the first time the bank is opened
+local hooked = false
+local function hookFrame()
+    local f = bankFrame()
+    if hooked or not f then return end
+    hooked = true
+    f:HookScript("OnShow", bankOpened)
+    f:HookScript("OnHide", bankClosed)
+    if f:IsShown() then bankOpened() end
+end
+ns.On("ADDON_LOADED", function(_, name)
+    if name == "Blizzard_GuildBankUI" then hookFrame() end
+end)
+ns.OnLoad(hookFrame)
