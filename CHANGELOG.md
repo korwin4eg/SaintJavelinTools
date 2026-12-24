@@ -1,6 +1,6 @@
 # Saint Javelin Tools
 
-## Unreleased
+## 0.6.11
 - Weekly donations to the guild bank: a "Тижневий внесок" button in the guild bank window deposits the weekly amount in one click (it glows while this week's donation is not made); any gold deposited counts. The week starts on Monday. The guild master sets the amount in Settings (default 10 gold); everyone sees it.
 - Guild roster: officers and the guild master see a "Внесок" column (paid this week, part of it, or nothing), with a tooltip: this week, the last donation and when, the total, weeks in a row. Everyone sees a highlighted line at the top while their own donation for this week is not made.
 - Donations are recorded by the donor's addon and, when an officer opens the guild bank, read from the bank's money log (for deposits made without the addon); they sync across the guild.
