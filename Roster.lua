@@ -11,8 +11,20 @@ local COLUMNS = {
     { key = "main",  label = "Основний спек", width = 110, role = true },
     { key = "second", label = "Другий спек",  width = 110, role = true },
     { key = "zone",  label = "Локація",   width = 120 },
+    { key = "donate", label = "Внесок",   width = 56, justify = "CENTER", officer = true,
+      tip = "Тижневий внесок у гільд-банк (бачать лише офіцери та гільд-майстер). Наведи на клітинку — подробиці." },
     { key = "note",  label = "Нотатка" },             -- takes the rest
 }
+local ALL_COLUMNS = COLUMNS
+-- the columns this player sees: the donation column is for officers only (set when the page is built)
+local function pickColumns()
+    local officer = ns.EventsData and ns.EventsData.IAmOfficer()
+    local out = {}
+    for _, col in ipairs(ALL_COLUMNS) do
+        if not col.officer or officer then out[#out + 1] = col end
+    end
+    COLUMNS = out
+end
 
 local R = {}
 ns.Roster = R
@@ -70,6 +82,11 @@ function R.Fetch()
                 status = tonumber(status) or 0,
             }
             local e = list[#list]
+            if ns.Donations then
+                local info = ns.Donations.Info(name)
+                e.donated = info.week
+                e.paid = info.paid
+            end
             e.sj = ns.Comm and ns.Comm.AddonState(name) or 0
             if e.sj == 2 and not e.online then e.sj = 1 end
             local D = ns.EventsData
@@ -115,6 +132,7 @@ local SORTS = {
     note  = function(a, b) if a.note ~= b.note then return a.note < b.note end end,
     main  = function(a, b) if a.mainName ~= b.mainName then return a.mainName < b.mainName end end,
     second = function(a, b) if a.secondName ~= b.secondName then return a.secondName < b.secondName end end,
+    donate = function(a, b) if (a.donated or 0) ~= (b.donated or 0) then return (a.donated or 0) > (b.donated or 0) end end,
 }
 
 local function sortList(list)
@@ -257,6 +275,32 @@ function R.RoleMenu(cell, d, which)
     end)
 end
 
+function R.DonateCellEnter(cell, row)
+    local d = row.data
+    local DN = ns.Donations
+    if not (d and DN) then return end
+    local info = DN.Info(d.full)
+    local amount = DN.Amount()
+    GameTooltip:SetOwner(cell, "ANCHOR_CURSOR_RIGHT", 12, 0)
+    GameTooltip:AddLine(ns.ColorName(d.name, d.classFile) .. " — тижневий внесок")
+    if info.paid then
+        GameTooltip:AddLine(("Цього тижня: %s — внесено"):format(DN.Money(info.week)), 0.3, 1, 0.3)
+    elseif info.week > 0 then
+        GameTooltip:AddLine(("Цього тижня: %s з %s"):format(DN.Money(info.week), DN.Money(amount)), 1, 0.82, 0)
+    else
+        GameTooltip:AddLine(("Цього тижня: не внесено (%s)"):format(DN.Money(amount)), 1, 0.4, 0.4)
+    end
+    if info.last then
+        GameTooltip:AddLine(("Останній внесок: %s, %s"):format(date("%d.%m.%Y %H:%M", info.last), DN.Money(info.lastAmount)), 1, 1, 1)
+        GameTooltip:AddLine(("Усього внесено: %s (%d разів)"):format(DN.Money(info.total), info.count), 1, 1, 1)
+        GameTooltip:AddLine(("Тижнів поспіль: %d"):format(info.streak), 1, 1, 1)
+    else
+        GameTooltip:AddLine("Внесків ще не було (або аддон про них не знає)", 0.6, 0.6, 0.6)
+    end
+    GameTooltip:AddLine("Дані за останній рік: з аддонів гравців і журналу банку", 0.5, 0.5, 0.5, true)
+    GameTooltip:Show()
+end
+
 local function setupRow(row)
     row.cols = {}
     local x = 6
@@ -281,6 +325,17 @@ local function setupRow(row)
             row.sjBadge = badge
             fs:SetFontObject("GameFontNormalSmall")
             fs:SetDrawLayer("OVERLAY", 2)
+        end
+        if col.key == "donate" then
+            -- hover for the details: last donation, total, weeks in a row
+            local cell = CreateFrame("Frame", nil, row)
+            cell:SetPoint("TOPLEFT", row, "TOPLEFT", x - col.width - 2, 0)
+            cell:SetSize(col.width, ROW_HEIGHT)
+            cell:EnableMouse(true)
+            cell:SetScript("OnEnter", function(self) R.DonateCellEnter(self, row) end)
+            cell:SetScript("OnLeave", GameTooltip_Hide)
+            cell:SetScript("OnMouseUp", function(_, button) rowOnClick(row, button) end)
+            row.cell_donate = cell
         end
         if col.role then
             -- a clickable cell: pick the role from a menu
@@ -349,6 +404,16 @@ local function initRow(row, d)
     c.rank:SetText(d.rank)
     c.zone:SetText(d.zone)
     c.note:SetText(d.note)
+    if c.donate then
+        local DN = ns.Donations
+        if not DN or (d.donated or 0) == 0 then
+            c.donate:SetText("|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t")
+        elseif d.paid then
+            c.donate:SetText("|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t")
+        else
+            c.donate:SetText("|TInterface\\RaidFrame\\ReadyCheck-Waiting:14:14|t")
+        end
+    end
     c.main:SetText(R.SpecText(d.main))
     c.second:SetText(R.SpecText(d.second))
     local v = gray and 0.55 or 1
@@ -393,6 +458,27 @@ function R.Refresh()
 
     page.scrollBox:SetDataProvider(CreateDataProvider(shown), ScrollBoxConstants and ScrollBoxConstants.RetainScrollPosition)
     R.UpdateHeaders()
+    R.UpdateDonateLine()
+end
+
+function R.UpdateDonateLine()
+    local dn = page and page.donate
+    local DN = ns.Donations
+    if not dn then return end
+    if not DN then dn:Hide() return end
+    local info, amount = DN.MyInfo(), DN.Amount()
+    if info.paid then
+        dn.bg:SetColorTexture(0.1, 0.6, 0.2, 0.2)
+        dn.text:SetText(("|cff40ff40Тижневий внесок зроблено|r (%s)"):format(DN.Money(info.week)))
+    elseif info.week > 0 then
+        dn.bg:SetColorTexture(1, 0.55, 0.05, 0.35)
+        dn.text:SetText(("|cffffb030Цього тижня внесено %s з %s|r"):format(DN.Money(info.week), DN.Money(amount)))
+    else
+        dn.bg:SetColorTexture(1, 0.4, 0.05, 0.45)
+        dn.text:SetText(("|cffffb030Цього тижня внесок (%s) ще не зроблено|r"):format(DN.Money(amount)))
+    end
+    dn:SetWidth(math.max(200, dn.text:GetStringWidth() + 20))
+    dn:Show()
 end
 
 -- several roster events can arrive in a burst; redraw once
@@ -464,7 +550,27 @@ local function build(p)
     count:SetPoint("TOPRIGHT", -8, -8)
     p.count = count
 
+    -- my weekly donation: highlighted while this week's is not made
+    local dn = CreateFrame("Frame", nil, p)
+    dn:SetSize(300, 20)
+    dn:SetPoint("RIGHT", count, "LEFT", -16, 0)
+    dn.bg = dn:CreateTexture(nil, "BACKGROUND")
+    dn.bg:SetAllPoints()
+    dn.bg:SetColorTexture(1, 0.55, 0.05, 0.25)
+    dn.text = dn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    dn.text:SetPoint("CENTER")
+    dn:EnableMouse(true)
+    dn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Тижневий внесок у гільд-банк", 1, 0.82, 0)
+        GameTooltip:AddLine("Відкрий гільд-банк біля банкіра і натисни «Тижневий внесок». Будь-яке внесене золото теж зараховується. Тиждень починається з понеділка.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    dn:SetScript("OnLeave", GameTooltip_Hide)
+    p.donate = dn
+
     -- column headers ---------------------------------------------------------
+    pickColumns()
     p.headers = {}
     local x = 0
     for i, col in ipairs(COLUMNS) do

@@ -18,6 +18,7 @@ Comm.lua
 Roster.lua
 Chat.lua
 EventsData.lua
+Donations.lua
 EventsCalendar.lua
 Events.lua
 Map.lua
