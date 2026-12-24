@@ -1,5 +1,9 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Weekly donation button: works once a week, only while this week's donation is not made (it gives what is left of the weekly amount); after that it is greyed out until Monday, and more gold goes through Deposit. No double deposits from fast clicks.
+- The button now shows with bag addons that hide or replace the guild bank window (Baganator, EllesmereUI Bags and others): under the window when it is there, otherwise at its own place on the screen (Shift+drag to move it).
+
 ## 0.6.11
 - Weekly donations to the guild bank: a "Тижневий внесок" button in the guild bank window deposits the weekly amount in one click (it glows while this week's donation is not made); any gold deposited counts. The week starts on Monday. The guild master sets the amount in Settings (default 10 gold); everyone sees it.
 - Guild roster: officers and the guild master see a "Внесок" column (paid this week, part of it, or nothing), with a tooltip: this week, the last donation and when, the total, weeks in a row. Everyone sees a highlighted line at the top while their own donation for this week is not made.

@@ -369,36 +369,97 @@ local function bankFrame()
     return _G.GuildBankFrame
 end
 
-function N.UpdateBankButton()
-    if not button then return end
-    local amount = N.Amount()
+-- what is left to give this week (the button gives exactly that, once)
+local function due()
     local info = N.MyInfo()
-    button:SetText(("Тижневий внесок (%s)"):format(money(amount)))
-    button.glow:SetShown(not info.paid)
-    if info.paid then button.pulse:Stop() elseif not button.pulse:IsPlaying() then button.pulse:Play() end
+    return math.max(0, N.Amount() - info.week), info
 end
 
+function N.UpdateBankButton()
+    if not button then return end
+    local left, info = due()
+    if info.paid then
+        button:SetText("Тижневий внесок зроблено")
+        button:Disable()
+    elseif button.pending then
+        button:SetText("Вношу…")
+        button:Disable()
+    else
+        button:SetText(("Тижневий внесок (%s)"):format(money(left)))
+        button:Enable()
+    end
+    local glow = not info.paid and not button.pending
+    button.glow:SetShown(glow)
+    if glow then
+        if not button.pulse:IsPlaying() then button.pulse:Play() end
+    else
+        button.pulse:Stop()
+    end
+end
+
+-- once a week: only while this week's donation is not made; anything more goes through Deposit
 local function deposit()
-    local amount = N.Amount()
+    if button.pending then return end
+    local left, info = due()
+    if info.paid or left <= 0 then
+        N.UpdateBankButton()
+        return
+    end
     if not DepositGuildBankMoney then
         ns.Print("гра не дала аддону внести золото. Скористайся кнопкою Deposit у вікні банку.")
         return
     end
-    if GetMoney() < amount then
-        ns.Print(("не вистачає золота: треба %s."):format(money(amount)))
+    if GetMoney() < left then
+        ns.Print(("не вистачає золота: треба %s."):format(money(left)))
         return
     end
-    DepositGuildBankMoney(amount)
+    -- no second click until the deposit is seen (or 5 seconds pass)
+    button.pending = true
+    N.UpdateBankButton()
+    C_Timer.After(5, function()
+        button.pending = nil
+        N.UpdateBankButton()
+    end)
+    DepositGuildBankMoney(left)
+end
+
+-- the button lives on its own, not inside the bank window: bag addons (Baganator,
+-- EllesmereUI Bags and others) hide or replace that window. It sits under the window when the
+-- window is there; otherwise at its own place on the screen, which Shift+drag moves.
+local function place()
+    if not button then return end
+    button:ClearAllPoints()
+    local f = bankFrame()
+    if f and f:IsShown() and f:IsVisible() then
+        button:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -6, -4)
+        button.free = false
+        return
+    end
+    local pos = ns.db.donateButtonPos
+    if pos then
+        button:SetPoint("CENTER", UIParent, "BOTTOMLEFT", pos.x, pos.y)
+    else
+        button:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 240)
+    end
+    button.free = true
 end
 
 local function makeButton()
-    local f = bankFrame()
-    if button or not f then return end
-    button = ns.UI.Button(f, "Тижневий внесок", 200, 24)
-    -- under the window, on the right: the tabs (Guild Bank, Log, Money Log, Info) are on the left
-    button:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -6, -4)
-    button:SetFrameStrata(f:GetFrameStrata())
-    button:SetFrameLevel(f:GetFrameLevel() + 10)
+    if button then return end
+    button = ns.UI.Button(UIParent, "Тижневий внесок", 210, 24)
+    button:SetFrameStrata("HIGH")
+    button:SetClampedToScreen(true)
+    button:SetMovable(true)
+    button:RegisterForDrag("LeftButton")
+    button:SetScript("OnDragStart", function(self)
+        if self.free and IsShiftKeyDown() then self:StartMoving() end
+    end)
+    button:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local x, y = self:GetCenter()
+        if x and y then ns.db.donateButtonPos = { x = x, y = y } end
+    end)
+    button:Hide()
     -- a soft pulsing glow while this week's donation is not made yet
     local glow = button:CreateTexture(nil, "BACKGROUND")
     glow:SetPoint("TOPLEFT", -6, 6)
@@ -413,19 +474,23 @@ local function makeButton()
     a:SetDuration(0.8)
     button.pulse = ag
     button:SetScript("OnClick", deposit)
+    button:SetMotionScriptsWhileDisabled(true)
     button:SetScript("OnEnter", function(self)
-        local info = N.MyInfo()
+        local left, info = due()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Тижневий внесок у гільд-банк", 1, 0.82, 0)
         GameTooltip:AddLine(("Сума: %s на тиждень (тиждень — з понеділка)"):format(money(N.Amount())), 1, 1, 1)
         if info.paid then
             GameTooltip:AddLine(("Цього тижня внесено: %s — дякуємо!"):format(money(info.week)), 0.3, 1, 0.3)
+            GameTooltip:AddLine("Кнопка знову запрацює в понеділок. Більше внести можна кнопкою Deposit.", 0.8, 0.8, 0.8, true)
         elseif info.week > 0 then
-            GameTooltip:AddLine(("Цього тижня внесено %s, лишилось %s"):format(money(info.week), money(N.Amount() - info.week)), 1, 0.6, 0.2)
+            GameTooltip:AddLine(("Цього тижня внесено %s, кнопка внесе решту: %s"):format(money(info.week), money(left)), 1, 0.6, 0.2)
         else
             GameTooltip:AddLine("Цього тижня внесок ще не зроблено", 1, 0.6, 0.2)
         end
-        GameTooltip:AddLine("Будь-яке золото, внесене в банк, теж зараховується.", 0.6, 0.6, 0.6, true)
+        if self.free then
+            GameTooltip:AddLine("Shift+перетягування — перемістити кнопку", 0.6, 0.6, 0.6)
+        end
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", GameTooltip_Hide)
@@ -435,23 +500,21 @@ end
 -- (its own event, the interaction manager, the window itself), so all of them lead here
 -- and a repeat is harmless.
 local function bankOpened()
-    if bankOpen then return end
+    if bankOpen then
+        if button then place() button:Show() end
+        return
+    end
     bankOpen = true
     myMoney = GetMoney()
     local m = GetGuildBankMoney and GetGuildBankMoney()
     bankMoney = (type(m) == "number" and not ns.Secret(m)) and m or nil
     if not ns.IsMember() then return end
-    C_Timer.After(0, function()
-        if not bankFrame() and not N.toldNoFrame then
-            N.toldNoFrame = true
-            ns.Print("не знайшов вікно гільд-банку, кнопку внеску не додано. Внески через Deposit все одно зараховуються.")
-        end
-        makeButton()
-        if button then
-            N.UpdateBankButton()
-            button:Show()
-        end
-    end)
+    makeButton()
+    N.UpdateBankButton()
+    place()
+    button:Show()
+    -- a bag addon may hide the bank window a moment later: place the button again then
+    C_Timer.After(0.3, function() if bankOpen then place() end end)
     -- officers: read the money log (the answer comes as GUILDBANKLOG_UPDATE)
     if N.CanSee() and QueryGuildBankLog then
         local tabs = (MAX_GUILDBANK_TABS or 8) + 1
@@ -462,6 +525,7 @@ end
 local function bankClosed()
     bankOpen = false
     myDrop, bankRise = nil, nil
+    if button then button:Hide() end
 end
 
 local GUILD_BANKER = (Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.GuildBanker) or 10
@@ -482,7 +546,18 @@ local function hookFrame()
     if hooked or not f then return end
     hooked = true
     f:HookScript("OnShow", bankOpened)
-    f:HookScript("OnHide", bankClosed)
+    -- a bag addon may hide the window while the bank is still open: then the button stays
+    f:HookScript("OnHide", function()
+        C_Timer.After(0.2, function()
+            local PIM = C_PlayerInteractionManager
+            if PIM and PIM.IsInteractingWithNpcOfType then
+                local ok, still = pcall(PIM.IsInteractingWithNpcOfType, GUILD_BANKER)
+                if ok and still then place() return end
+                if ok then bankClosed() return end
+            end
+            bankClosed()
+        end)
+    end)
     if f:IsShown() then bankOpened() end
 end
 ns.On("ADDON_LOADED", function(_, name)
