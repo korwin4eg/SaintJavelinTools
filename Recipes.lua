@@ -1327,13 +1327,28 @@ function UI.Refresh()
     if not page or not page:IsVisible() then return end
     local inGuild = IsInGuild()
     page.noGuild:SetShown(not inGuild)
-    page.left:SetShown(inGuild)
+    -- the left column holds the secure "Сканувати" buttons: it may not be shown or hidden in
+    -- combat, so it is touched only when that really changes, and out of combat
+    if page.left:IsShown() ~= inGuild then
+        if InCombatLockdown() then
+            page.waitShow = true
+        else
+            page.left:SetShown(inGuild)
+        end
+    end
     page.right:SetShown(inGuild)
     if not inGuild then return end
     page.addBtn:SetShown(R.CanEditManual())
     UI.RefreshList()
     UI.RefreshDetails()
 end
+
+ns.On("PLAYER_REGEN_ENABLED", function()
+    if page and page.waitShow then
+        page.waitShow = nil
+        UI.Refresh()
+    end
+end)
 
 local pending = false
 local function queueRefresh()
