@@ -62,6 +62,29 @@ function R.Store()
         s = { crafters = {}, catalog = {} }
         ns.db.recipes[key] = s
     end
+    -- once: a recipe saved under the wrong profession (an old faulty scan) gets the profession
+    -- most of the people who know it have
+    if not s.profsFixed then
+        s.profsFixed = true
+        local seen = {}
+        for _, e in pairs(s.crafters or {}) do
+            for key in pairs(e.keys or {}) do
+                seen[key] = seen[key] or {}
+                seen[key][e.prof] = (seen[key][e.prof] or 0) + 1
+            end
+        end
+        for key, c in pairs(s.catalog or {}) do
+            local profs = seen[key]
+            if profs and c.prof then
+                -- the profession most of its crafters have, if that is clearly not the saved one
+                local best, bestN = nil, 0
+                for p, n in pairs(profs) do
+                    if n > bestN then best, bestN = p, n end
+                end
+                if best and best ~= c.prof and bestN > (profs[c.prof] or 0) then c.prof = best end
+            end
+        end
+    end
     -- once: drop recipe names saved from clients in another language (game data stays English)
     if not s.namesClean then
         s.namesClean = true
@@ -212,7 +235,7 @@ local function addCatalog(key, c)
     end
     if c.src ~= "s" or not (c.reag and #c.reag > 0) then return false end   -- only a scan corrects
     if cur.src == "s" and (c.ts or 0) <= (cur.ts or 0) then return false end  -- an older scan
-    local changedRecipe = not sameRecipe(cur, c)
+    local changedRecipe = not sameRecipe(cur, c) or (c.prof and c.prof ~= 0 and cur.prof ~= c.prof)
     if not changedRecipe and cur.src == "s" then return false end
     if c.name == nil or c.name == "" then c.name = cur.name end
     s.catalog[key] = c
@@ -500,10 +523,21 @@ local function readModern()
         if type(pi) == "table" then rank, max = pi.skillLevel or rank, pi.maxSkillLevel or max end
     end
     local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
-    local list = {}
+    -- right after switching from one profession window to another the game can still report the
+    -- old profession: each recipe is checked against the profession it really belongs to
+    local function belongs(recipeID)
+        if not T.GetTradeSkillLineForRecipe then return true end
+        local ok, line, _, parent = pcall(T.GetTradeSkillLineForRecipe, recipeID)
+        if not ok or not line then return true end
+        return line == prof or parent == prof
+    end
+    local list, foreign = {}, 0
     for _, recipeID in ipairs(T.GetAllRecipeIDs() or {}) do
         local ri = T.GetRecipeInfo(recipeID)
-        if type(ri) == "table" and ri.learned and not ri.isDummyRecipe and not ri.isRecraft then
+        if type(ri) == "table" and ri.learned and not ri.isDummyRecipe and not ri.isRecraft
+            and not belongs(recipeID) then
+            foreign = foreign + 1
+        elseif type(ri) == "table" and ri.learned and not ri.isDummyRecipe and not ri.isRecraft then
             local sch = T.GetRecipeSchematic(recipeID, false)
             if type(sch) == "table" then
                 local reag = {}
@@ -521,6 +555,8 @@ local function readModern()
             end
         end
     end
+    -- mostly another profession's recipes: the window is not ready yet, try again later
+    if foreign > #list then return nil end
     return prof, rank, max, list
 end
 
@@ -775,10 +811,16 @@ function R.Index()
         if inGuild and next(e.keys) then
             local who = ns.Canon(e.name)
             for key in pairs(e.keys) do
+                -- a recipe of another profession in this list (an old faulty scan): not here
+                local c = s.catalog[key]
+                if c and c.prof and c.prof ~= 0 and e.prof and c.prof ~= e.prof then
+                    -- skip
+                else
                 local byWho = pick[key]
                 if not byWho then byWho = {} pick[key] = byWho end
                 local cur = byWho[who]
                 if not cur or better(e, cur) then byWho[who] = e end
+                end
             end
         end
     end

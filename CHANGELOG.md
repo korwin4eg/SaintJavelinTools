@@ -1,6 +1,7 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- Recipes: a profession scan no longer saves another profession's recipes. Right after switching from one profession window to another the game could still report the old profession, so Blacksmithing recipes ended up under Enchanting ("Other"), Alchemy under Tailoring and Cooking, and so on. Each recipe is now checked against its own profession; such old lists are ignored, and recipes saved under the wrong profession are corrected once.
 - Recipes: names always come from your own client (English); names saved or sent by clients in another language are dropped, so enchants no longer land in "Other" with a foreign name and sort into their slot again.
 
 ## 0.6.12
