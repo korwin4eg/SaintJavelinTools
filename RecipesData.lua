@@ -62,6 +62,13 @@ function R.Store()
         s = { crafters = {}, catalog = {} }
         ns.db.recipes[key] = s
     end
+    -- once: drop recipe names saved from clients in another language (game data stays English)
+    if not s.namesClean then
+        s.namesClean = true
+        for _, c in pairs(s.catalog or {}) do
+            if type(c.name) == "string" and c.name:find("[\128-\255]") then c.name = "" end
+        end
+    end
     return s
 end
 
@@ -185,11 +192,20 @@ local function sameRecipe(a, b)
     return true
 end
 
+-- recipe names are game data and stay English: a name from a client in another language
+-- (any letter outside plain ASCII) is not kept; the name is then read from our own client
+local function englishName(name)
+    if type(name) ~= "string" or name:find("[\128-\255]") then return "" end
+    return name
+end
+R.EnglishName = englishName
+
 local function addCatalog(key, c)
     local s = R.Store()
     if not s or not key then return false end
+    c.name = englishName(c.name)
     local cur = s.catalog[key]
-    local known = cur and cur.reag and #cur.reag > 0 and cur.name and cur.name ~= ""
+    local known = cur and cur.reag and #cur.reag > 0
     if not known then
         s.catalog[key] = c
         return true
@@ -322,8 +338,9 @@ function R.RecipeName(key)
     local kind, id = splitKey(key)
     local item = (c and c.item ~= 0 and c.item) or (kind == "i" and id) or nil
     local spell = (c and c.spell ~= 0 and c.spell) or (kind == "s" and id) or nil
-    return (item and R.ItemName(item)) or (c and c.name ~= "" and c.name) or (spell and R.SpellName(spell))
-        or ("Рецепт #" .. (id or "?"))
+    -- our own client first (its names are English), the stored name only when it knows nothing
+    return (item and R.ItemName(item)) or (spell and R.SpellName(spell))
+        or (c and englishName(c.name) ~= "" and c.name) or ("Рецепт #" .. (id or "?"))
 end
 
 function R.RecipeIcon(key)

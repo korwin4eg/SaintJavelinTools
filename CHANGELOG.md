@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Recipes: names always come from your own client (English); names saved or sent by clients in another language are dropped, so enchants no longer land in "Other" with a foreign name and sort into their slot again.
+
 ## 0.6.12
 - Weekly donation button: works once a week, only while this week's donation is not made (it gives what is left of the weekly amount); after that it is greyed out until Monday, and more gold goes through Deposit. No double deposits from fast clicks.
 - The button now shows with bag addons that hide or replace the guild bank window (Baganator, EllesmereUI Bags and others): under the window when it is there, otherwise at its own place on the screen (Shift+drag to move it).
