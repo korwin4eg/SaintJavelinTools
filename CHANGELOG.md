@@ -1,6 +1,6 @@
 # Saint Javelin Tools
 
-## Unreleased
+## 0.6.14
 - New first tab "Головна" (the window opens on it): the guild emblem, members and who is online, level 60 numbers and the last five members who reached 60, the guild announcement, the next events (click one to open it) and guild polls.
 - Guild announcement: the addon's own, seen only by members with the addon; officers write and change it with "Редагувати" on the dashboard. It syncs to everyone.
 - Guild polls: officers ask a question with 2 to 5 answers for 1 to 14 days; every member votes once (a second click takes the vote back), sees the counts and, on hover, who chose what. Polls sync across the guild; ended ones stay visible for three days.
