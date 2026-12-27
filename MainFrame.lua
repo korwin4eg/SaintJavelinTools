@@ -107,8 +107,16 @@ local function createTabs(f)
     end
 end
 
--- unread counter on a tab icon
+-- the tab number of a page by its key ("chat", "events"...), so callers don't depend on the order
+function ns.TabIndex(key)
+    for i, def in ipairs(TABS) do
+        if def.key == key then return i end
+    end
+end
+
+-- unread counter on a tab icon (index: number or key)
 function ns.SetTabBadge(index, count)
+    if type(index) == "string" then index = ns.TabIndex(index) end
     local f = ns.frame
     if not f or not f.Tabs or not f.Tabs[index] then return end
     local badge = f.Tabs[index].badge

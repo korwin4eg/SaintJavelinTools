@@ -112,7 +112,7 @@ local function onMessage(event, text, author, _, _, _, _, _, _, _, _, _, guid)
 
     if not (page and page:IsVisible()) then
         unread = unread + 1
-        ns.SetTabBadge(2, unread)
+        ns.SetTabBadge("chat", unread)
     end
 end
 
@@ -322,7 +322,7 @@ ns.RegisterPage(3, {
     build = build,
     onShow = function()
         unread = 0
-        ns.SetTabBadge(2, 0)
+        ns.SetTabBadge("chat", 0)
         page.messages:ScrollToBottom()
     end,
     onHide = function()
