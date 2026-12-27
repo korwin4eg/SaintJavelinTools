@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Recipes on game clients in other languages: enchant slots and stats are taken from the recipe's English name, Cooking groups and buff/enchant sizes are worked out by English clients and sent with the recipe, and item groups (Cloth, Leather, Potion, Elixir...) come from the item's class number instead of its translated name. Such clients ask the guild once for what they can't read themselves, so recipes no longer pile up under "Other".
+
 ## 0.6.14
 - New first tab "Головна" (the window opens on it): the guild emblem, members and who is online, level 60 numbers and the last five members who reached 60, the guild announcement, the next events (click one to open it) and guild polls.
 - Guild announcement: the addon's own, seen only by members with the addon; officers write and change it with "Редагувати" on the dashboard. It syncs to everyone.

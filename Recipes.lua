@@ -375,7 +375,7 @@ function UI.RefreshList()
     elseif section == "ench" then
         -- enchants: by stat, the biggest first, then by name
         for _, e in ipairs(list) do
-            e.stat = R.EnchantStat(e.key, e.name)
+            e.stat = R.EnchantStat(e.key, R.EnglishRecipeName(e.key) or e.name)
             e.amount = R.EnchantAmount(e.key)
         end
         table.sort(list, function(a, b)
@@ -391,7 +391,12 @@ function UI.RefreshList()
     -- categories: enchants by the slot in their name, profession items by quality, slot or type
     local catOf, rankOf
     if section == "ench" then
-        catOf = function(e) return enchCategory(e.name) end
+        -- English names decide the slot, whatever the game client's language
+        catOf = function(e)
+            local en = R.EnglishRecipeName(e.key)
+            if not en then R.RequestDetails(e.key) end
+            return enchCategory(en)
+        end
         rankOf = function(c)
             if c == "Other" then return 100 end
             return ENCH_RANK[c] or 50

@@ -223,6 +223,19 @@ local function englishName(name)
 end
 R.EnglishName = englishName
 
+-- an English game client: it can read categories from names and descriptions itself; other
+-- clients take them from the guild (names, food groups and buff sizes travel with the catalog)
+R.EN = (GetLocale and GetLocale() or "enUS"):match("^en") ~= nil
+
+-- the recipe's English name: from the catalog, or from our own client when it is English
+function R.EnglishRecipeName(key)
+    local c = R.Catalog(key)
+    local n = c and englishName(c.name)
+    if n and n ~= "" then return n end
+    if R.EN then return R.RecipeName(key) end
+    return nil
+end
+
 local function addCatalog(key, c)
     local s = R.Store()
     if not s or not key then return false end
@@ -233,11 +246,17 @@ local function addCatalog(key, c)
         s.catalog[key] = c
         return true
     end
-    if c.src ~= "s" or not (c.reag and #c.reag > 0) then return false end   -- only a scan corrects
-    if cur.src == "s" and (c.ts or 0) <= (cur.ts or 0) then return false end  -- an older scan
+    -- details a non-English client can't work out itself: take them whenever they come
+    local filled = false
+    if (cur.name or "") == "" and (c.name or "") ~= "" then cur.name = c.name filled = true end
+    if not cur.fc and c.fc and c.fc ~= "" then cur.fc = c.fc filled = true end
+    if not cur.amt and c.amt then cur.amt = c.amt filled = true end
+    if c.src ~= "s" or not (c.reag and #c.reag > 0) then return filled end   -- only a scan corrects
+    if cur.src == "s" and (c.ts or 0) <= (cur.ts or 0) then return filled end  -- an older scan
     local changedRecipe = not sameRecipe(cur, c) or (c.prof and c.prof ~= 0 and cur.prof ~= c.prof)
-    if not changedRecipe and cur.src == "s" then return false end
+    if not changedRecipe and cur.src == "s" then return filled end
     if c.name == nil or c.name == "" then c.name = cur.name end
+    c.fc, c.amt = c.fc or cur.fc, c.amt or cur.amt
     s.catalog[key] = c
     return true, changedRecipe
 end
@@ -406,8 +425,12 @@ end
 local function serCatalog(key, c)
     local reag = {}
     for i = 1, #(c.reag or {}), 2 do reag[#reag + 1] = c.reag[i] .. ":" .. (c.reag[i + 1] or 1) end
-    return ("C^%s^%d^%d^%d^%d^%s^%s^%d^%s"):format(key, c.item or 0, c.spell or 0, c.made or 1, c.prof or 0,
-        ns.Clean(c.name or "", 60), table.concat(reag, ";"), tonumber(c.ts) or 0, c.src == "s" and "s" or "g")
+    -- an English client works out the food group and the buff/enchant size before it answers
+    if R.EN and R.FillDetails then R.FillDetails(key) end
+    return ("C^%s^%d^%d^%d^%d^%s^%s^%d^%s^%s^%s"):format(key, c.item or 0, c.spell or 0, c.made or 1, c.prof or 0,
+        ns.Clean(englishName(c.name or "") ~= "" and c.name or (R.EN and R.RecipeName and R.RecipeName(key) or ""), 60),
+        table.concat(reag, ";"), tonumber(c.ts) or 0, c.src == "s" and "s" or "g",
+        c.fc or "", c.amt and tostring(c.amt) or "")
 end
 R.SerCatalog = serCatalog
 
@@ -966,6 +989,16 @@ function R.RequestCatalog(key)
     Comm.Send("CQ^" .. key)
 end
 
+local askedDetails = {}
+function R.RequestDetails(key)
+    if R.EN or askedDetails[key] then return end
+    askedDetails[key] = true
+    -- spread over time: a tab full of recipes doesn't flood the channel at once
+    local n = 0
+    for _ in pairs(askedDetails) do n = n + 1 end
+    C_Timer.After(math.min(120, n * 0.4), function() Comm.Send("CQ^" .. key) end)
+end
+
 Comm.On("CQ", function(_, p)
     local key = p[2]
     local c = key and R.Catalog(key)
@@ -989,7 +1022,9 @@ Comm.On("C", function(_, p)
     local ts = tonumber(p[9]) or 0
     if src == "s" and ts > ns.Now() + 3600 then ts = ns.Now() end      -- no scans from the future
     if addCatalog(key, { item = tonumber(p[3]) or 0, spell = tonumber(p[4]) or 0, made = tonumber(p[5]) or 1,
-        prof = tonumber(p[6]) or 0, name = ns.Clean(p[7] or "", 60), reag = reag, src = src, ts = ts }) then
+        prof = tonumber(p[6]) or 0, name = ns.Clean(p[7] or "", 60), reag = reag, src = src, ts = ts,
+        fc = (p[11] and p[11] ~= "" and englishName(p[11]) ~= "") and ns.Clean(p[11], 40) or nil,
+        amt = tonumber(p[12]) }) then
         changed()
     end
 end)
@@ -1177,6 +1212,26 @@ local SLOT_GROUP = {
     INVTYPE_RANGED = "Ranged", INVTYPE_RANGEDRIGHT = "Ranged", INVTYPE_THROWN = "Ranged", INVTYPE_RELIC = "Relic",
     INVTYPE_AMMO = "Ammo", INVTYPE_BAG = "Bag", INVTYPE_QUIVER = "Bag",
 }
+-- item classes and subclasses by number, in English (Enum.ItemClass / item subclass ids)
+local SUBCLASS_EN = {
+    [0] = { [0] = "Consumable", [1] = "Potion", [2] = "Elixir", [3] = "Flask", [4] = "Scroll",
+        [5] = "Food & Drink", [6] = "Item Enhancement", [7] = "Bandage", [8] = "Other", any = "Consumable" },
+    [1] = { any = "Bag" },
+    [3] = { any = "Gem" },
+    [5] = { any = "Reagent" },
+    [6] = { [2] = "Arrow", [3] = "Bullet", any = "Ammo" },
+    [7] = { [1] = "Parts", [2] = "Explosives", [3] = "Devices", [4] = "Jewelcrafting", [5] = "Cloth",
+        [6] = "Leather", [7] = "Metal & Stone", [8] = "Cooking", [9] = "Herb", [10] = "Elemental",
+        [11] = "Other", [12] = "Enchanting", [13] = "Materials", any = "Trade Goods" },
+    [8] = { any = "Item Enhancement" },
+    [9] = { any = "Recipe" },
+    [11] = { any = "Quiver" },
+    [12] = { any = "Quest" },
+    [13] = { any = "Key" },
+    [15] = { [0] = "Junk", [1] = "Reagent", [2] = "Companion Pets", [3] = "Holiday", [4] = "Other",
+        [5] = "Mount", any = "Miscellaneous" },
+}
+
 local GROUP_ORDER = { "Epic", "Rare", "Head", "Neck", "Shoulder", "Back", "Chest", "Shirt", "Tabard", "Wrist",
     "Hands", "Waist", "Legs", "Feet", "Finger", "Trinket", "One-Hand", "Main Hand", "Off Hand", "Two-Hand",
     "Shield", "Held In Off-hand", "Ranged", "Relic", "Ammo", "Bag" }
@@ -1204,9 +1259,19 @@ function R.ItemCategory(key)
     if slot or (equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE" and equipLoc ~= "INVTYPE_NON_EQUIP") then
         if quality == 4 then return "Epic" end
         if quality == 3 then return "Rare" end
-        return slot or (_G[equipLoc] ~= nil and tostring(_G[equipLoc])) or "Other"
+        return slot or "Other"
     end
-    if type(subType) == "string" and subType ~= "" and not ns.Secret(subType) then return subType end
+    -- the item's class by number, named in English: the same on every game client
+    local classID, subID
+    local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if instant then
+        local ok2, _, _, _, _, _, cid, sid = pcall(instant, item)
+        if ok2 then classID, subID = cid, sid end
+    end
+    local byClass = classID and SUBCLASS_EN[classID]
+    local name = byClass and (byClass[subID] or byClass.any)
+    if name then return name end
+    if R.EN and type(subType) == "string" and subType ~= "" and not ns.Secret(subType) then return subType end
     return "Other"
 end
 
@@ -1303,6 +1368,15 @@ function R.FoodCategory(key)
     local item = c and c.item
     if not item or item == 0 then return "Other" end
     if foodCache[item] then return foodCache[item] end
+    if not R.EN then
+        -- read from the guild: the text is in another language here
+        if c.fc then
+            foodCache[item], foodAmount[item] = c.fc, c.amt or 0
+            return c.fc
+        end
+        R.RequestDetails(key)
+        return nil
+    end
     local text = useText(item)
     if not text then
         loadItem(item)
@@ -1338,6 +1412,8 @@ function R.FoodCategory(key)
         else cat = "Special" end
     end
     foodCache[item] = cat
+    -- kept in the catalog, so it goes to clients in other languages too
+    c.fc, c.amt = cat, foodAmount[item] or 0
     return cat
 end
 
@@ -1363,18 +1439,33 @@ function R.EnchantStat(key, name)
         if not RANK_WORDS[w] then words[#words + 1] = w end
     end
     local stat = #words > 0 and table.concat(words, " ") or suffix
-    enchStat[key] = stat
+    -- kept only for an English name: another language's name is a stand-in until the English one comes
+    if englishName(name) ~= "" then enchStat[key] = stat end
     return stat
 end
 function R.EnchantAmount(key)
     if enchAmount[key] then return enchAmount[key] end
     local c = R.Catalog(key)
+    if not R.EN then
+        if c and c.amt then enchAmount[key] = c.amt return c.amt end
+        R.RequestDetails(key)
+        return 0
+    end
     local _, id = splitKey(key)
     local spell = (c and c.spell and c.spell ~= 0 and c.spell) or id
     local d = spellDesc(tonumber(spell))
     if not d then return 0 end
     enchAmount[key] = biggestNumber(d)
+    if c then c.amt = enchAmount[key] end
     return enchAmount[key]
+end
+
+-- before answering a catalog request: the details other-language clients need
+function R.FillDetails(key)
+    local c = R.Catalog(key)
+    if not c then return end
+    if c.prof == 185 and not c.fc then R.FoodCategory(key) end
+    if c.prof == 333 and not c.amt then R.EnchantAmount(key) end
 end
 
 -- stat groups in FOOD_STATS order (by their first stat), then plain food, drinks, the rest
