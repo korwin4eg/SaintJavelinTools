@@ -488,6 +488,8 @@ local function makeButton()
         else
             GameTooltip:AddLine("Цього тижня внесок ще не зроблено", 1, 0.6, 0.2)
         end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Внесок добровільний — ніхто не зобов'язаний його робити. Це лише спосіб підтримати гільдію на спільні потреби, коли є така змога. Дякуємо кожному, хто долучається!", 0.55, 0.85, 1, true)
         if self.free then
             GameTooltip:AddLine("Shift+перетягування — перемістити кнопку", 0.6, 0.6, 0.6)
         end
