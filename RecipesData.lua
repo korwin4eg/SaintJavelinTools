@@ -1475,15 +1475,10 @@ function R.FoodRank(cat)
     return FOOD_RANK[first] or 800
 end
 
--- "ench", "potion", "flask" or nil
+-- "ench" or nil
 function R.Kind(key, entry)
-    local prof = R.ProfOf(key, entry)
-    if prof == 333 then return "ench" end
-    if prof == 171 then
-        local name = R.RecipeName(key)
-        if name:find("Flask", 1, true) then return "flask" end
-        if name:find("Potion", 1, true) then return "potion" end
-    end
+    -- by the profession only: a name in the client's language must not decide anything
+    if R.ProfOf(key, entry) == 333 then return "ench" end
     return nil
 end
 

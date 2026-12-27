@@ -51,7 +51,22 @@ local function member(name)
     return ns.EventsData and ns.EventsData.Member(name)
 end
 
-local function lower(s) return (s or ""):lower() end
+-- lower case for the search, Cyrillic letters too (string.lower knows only A-Z):
+-- recipe names come in the language of each player's game client
+local function cyrLower(c1, c2)
+    local b1, b2 = c1:byte(), c2:byte()
+    if b1 == 0xD0 then
+        if b2 >= 0x90 and b2 <= 0x9F then return string.char(0xD0, b2 + 0x20) end
+        if b2 >= 0xA0 and b2 <= 0xAF then return string.char(0xD1, b2 - 0x20) end
+        if b2 >= 0x80 and b2 <= 0x8F then return string.char(0xD1, b2 + 0x10) end
+    elseif b1 == 0xD2 and b2 == 0x90 then
+        return string.char(0xD2, 0x91)
+    end
+    return c1 .. c2
+end
+local function lower(s)
+    return ((s or ""):lower():gsub("([\208\210])([\128-\191])", cyrLower))
+end
 
 -- ---------------------------------------------------------------------------
 -- left: search and list
