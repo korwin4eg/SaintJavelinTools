@@ -7,7 +7,7 @@ local UI = ns.UI
 local C = UI.C
 local P = ns.Polls
 
-local EMBLEM = "Interface\\AddOns\\SaintJavelinTools\\Textures\\Dashboard"
+local EMBLEM = "Interface\\AddOns\\SaintJavelinTools\\Textures\\Emblem"
 local LEFT_W = 250
 local EVENTS_SHOWN = 4
 
@@ -52,10 +52,8 @@ local function buildLeft(p)
 
     local emblem = left:CreateTexture(nil, "ARTWORK")
     emblem:SetTexture(EMBLEM)
-    -- the picture sits in the middle of a 512x512 texture: 344 wide, 512 high
-    emblem:SetTexCoord(84 / 512, 428 / 512, 0, 1)
-    emblem:SetSize(160, 238)
-    emblem:SetPoint("TOP", 0, -12)
+    emblem:SetSize(190, 190)
+    emblem:SetPoint("TOP", 0, -24)
 
     local name = left:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     name:SetPoint("TOP", emblem, "BOTTOM", 0, -8)
@@ -75,7 +73,8 @@ local function buildLeft(p)
 
     -- level 60: how many, and who got there last
     local h60 = UI.Heading(left, "60-й рівень")
-    h60:SetPoint("TOPLEFT", 14, -340)
+    h60:SetPoint("TOP", stats, "BOTTOM", 0, -22)
+    h60:SetPoint("LEFT", left, "LEFT", 14, 0)
     local s60 = left:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     s60:SetPoint("TOPLEFT", h60, "BOTTOMLEFT", 0, -6)
     s60:SetWidth(LEFT_W - 28)
