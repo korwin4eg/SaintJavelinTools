@@ -73,8 +73,9 @@ local function buildLeft(p)
 
     -- level 60: how many, and who got there last
     local h60 = UI.Heading(left, "60-й рівень")
-    -- at the bottom of the column: heading, two lines, "recent" and five names fit in 160 px
+    -- pressed to the bottom of the column: refreshStats() places it by what it holds
     h60:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 14, 160)
+    p.h60, p.left = h60, left
     local s60 = left:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     s60:SetPoint("TOPLEFT", h60, "BOTTOMLEFT", 0, -6)
     s60:SetWidth(LEFT_W - 28)
@@ -83,6 +84,7 @@ local function buildLeft(p)
     p.s60 = s60
     local recent = left:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     recent:SetPoint("TOPLEFT", s60, "BOTTOMLEFT", 0, -8)
+    p.recent = recent
     recent:SetText("Нещодавно взяли 60:")
     p.dings = {}
     for i = 1, 5 do
@@ -136,6 +138,15 @@ local function refreshStats()
             r:Hide()
         end
     end
+    -- the whole block sits on the bottom edge: its height below the heading, plus a margin
+    local below = (page.s60:GetStringHeight() or 28) + 6 + 8 + (page.recent:GetStringHeight() or 12) + 4
+    if #list > 0 then
+        below = below + #list * 15
+    else
+        below = below + (page.dingsEmpty:GetStringHeight() or 24)
+    end
+    page.h60:ClearAllPoints()
+    page.h60:SetPoint("BOTTOMLEFT", page.left, "BOTTOMLEFT", 14, math.floor(below + 12))
 end
 
 -- ---------------------------------------------------------------------------
