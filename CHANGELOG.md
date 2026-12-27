@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Events: the guild master chooses which guild ranks may create, edit, delete and announce events — a checkbox per rank in Settings ("Хто може створювати події"). Until he does, it stays as before: the officer ranks. The choice syncs to the whole guild.
+
 ## 0.6.13
 - Recipes: no more "SetShown() blocked" in combat — the column with the secure scan buttons is shown or hidden only when that changes, and out of combat.
 - Recipes: a profession scan no longer saves another profession's recipes. Right after switching from one profession window to another the game could still report the old profession, so Blacksmithing recipes ended up under Enchanting ("Other"), Alchemy under Tailoring and Cooking, and so on. Each recipe is now checked against its own profession; such old lists are ignored, and recipes saved under the wrong profession are corrected once.

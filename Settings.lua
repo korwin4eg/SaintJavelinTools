@@ -103,6 +103,66 @@ local function build(p)
         end
     end
 
+    -- which ranks may create events: a checkbox per guild rank, the guild master ticks them
+    local col = CreateFrame("Frame", nil, p)
+    col:SetPoint("TOPLEFT", 470, -6)
+    col:SetSize(360, 400)
+    local rh = col:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    rh:SetPoint("TOPLEFT", 0, -6)
+    rh:SetText("Хто може створювати події")
+    local rinfo = col:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    rinfo:SetPoint("TOPLEFT", 0, -30)
+    rinfo:SetWidth(350)
+    rinfo:SetJustifyH("LEFT")
+    p.rankBoxes = {}
+    local function rankBox(i)
+        local cb = p.rankBoxes[i]
+        if cb then return cb end
+        cb = ns.UI.Check(col)
+        cb:SetSize(18, 18)
+        cb:SetPoint("TOPLEFT", 6, -64 - (i - 1) * 24)
+        if cb.Text then cb.Text:SetText("") end
+        if cb.text then cb.text:SetText("") end
+        cb.label = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        cb.label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+        cb:SetScript("OnClick", function()
+            local list = {}
+            for idx, b in ipairs(p.rankBoxes) do
+                if b:IsShown() and b:GetChecked() then list[#list + 1] = idx - 1 end
+            end
+            if ns.EventsData.SetEventRanks(list) then p.updateRanks() end
+        end)
+        p.rankBoxes[i] = cb
+        return cb
+    end
+    function p.updateRanks()
+        local D = ns.EventsData
+        if not D then return end
+        local n = (GuildControlGetNumRanks and GuildControlGetNumRanks()) or 0
+        local _, _, myRank = GetGuildInfo("player")
+        local gm = myRank == 0
+        local custom = D.EventRanks() ~= nil
+        if gm then
+            rinfo:SetText(custom and "Познач звання, які можуть створювати, редагувати, видаляти й оголошувати події. Гільд-майстер може завжди."
+                or "Зараз — офіцерські звання (з правом писати в офіцерський чат). Познач потрібні звання, щоб задати самому.")
+        else
+            rinfo:SetText("Звання, які можуть створювати події (задає гільд-майстер):")
+        end
+        for i = 1, n do
+            local cb = rankBox(i)
+            local name = GuildControlGetRankName and GuildControlGetRankName(i) or ("Звання " .. i)
+            cb.label:SetText(name)
+            cb:SetChecked(D.RankCanManage(i - 1))
+            cb:SetEnabled(gm and i > 1)
+            cb.label:SetTextColor(1, 1, 1)
+            if not gm or i == 1 then cb.label:SetTextColor(0.7, 0.7, 0.7) end
+            cb:Show()
+        end
+        for i = n + 1, #p.rankBoxes do p.rankBoxes[i]:Hide() end
+    end
+    ns.Listen("EVENTS_CHANGED", function() if p:IsVisible() then p.updateRanks() end end)
+    ns.On("GUILD_RANKS_UPDATE", function() if p:IsVisible() then p.updateRanks() end end)
+
     local version = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     version:SetPoint("BOTTOMLEFT", 10, 6)
     local v = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("SaintJavelinTools", "Version"))
@@ -114,6 +174,7 @@ ns.RegisterPage(5, {
     build = build,
     onShow = function(p)
         if p.updateDonate then p.updateDonate() end
+        if p.updateRanks then p.updateRanks() end
         for _, cb in ipairs(p.checks) do
             local opt = cb.opt
             if opt.get then cb:SetChecked(opt.get()) else cb:SetChecked(ns.db[opt.key] ~= false) end

@@ -174,6 +174,121 @@ function D.RankIsOfficer(rankIndex)
     return res
 end
 
+-- ---------------------------------------------------------------------------
+-- who may create, edit, delete and announce events: ranks the guild master ticks in Settings;
+-- until he does, the officer ranks. The guild master always may.
+--   ER^ranks^rev^by   ranks as "0,1,3" (rank indexes, 0 = guild master)
+--   ERQ               "who has the event ranks?" (on login)
+-- ---------------------------------------------------------------------------
+
+local function rankStore()
+    local key = ns.GuildKey()
+    if not key then return nil end
+    ns.db.eventRanks = ns.db.eventRanks or {}
+    return ns.db.eventRanks, key
+end
+
+-- the set of rank indexes that may manage events, or nil while the guild master has not chosen
+function D.EventRanks()
+    local st, key = rankStore()
+    local e = st and st[key]
+    if not e or not e.ranks then return nil end
+    local set = {}
+    for r in e.ranks:gmatch("%d+") do set[tonumber(r)] = true end
+    return set, e
+end
+
+function D.RankCanManage(rankIndex)
+    if type(rankIndex) ~= "number" then return false end
+    if rankIndex == 0 then return true end
+    local set = D.EventRanks()
+    if set then return set[rankIndex] == true end
+    return D.RankIsOfficer(rankIndex)
+end
+
+function D.ICanManageEvents()
+    if not IsInGuild() then return false end
+    local _, _, rankIndex = GetGuildInfo("player")
+    if rankIndex == 0 then return true end
+    if not D.EventRanks() and D.IAmOfficer() then return true end
+    return D.RankCanManage(rankIndex)
+end
+
+function D.CanManageEvents(name)
+    if ns.SameChar(name, ns.Me()) then return D.ICanManageEvents() end
+    local m = D.Member(name)
+    return m ~= nil and D.RankCanManage(m.rank)
+end
+
+local function amGM()
+    local _, _, rankIndex = GetGuildInfo("player")
+    return rankIndex == 0
+end
+
+local function shareRanks()
+    local _, e = D.EventRanks()
+    if e and e.rev and e.by then ns.Comm.Send(("ER^%s^%d^%s"):format(e.ranks, e.rev, e.by), "ER") end
+end
+
+-- the guild master saves the ticked ranks (a list of rank indexes)
+function D.SetEventRanks(list)
+    if not amGM() then return false end
+    local st, key = rankStore()
+    if not st then return false end
+    local ranks, seen = {}, { [0] = true }
+    ranks[1] = "0"
+    for _, r in ipairs(list) do
+        r = tonumber(r)
+        if r and not seen[r] then seen[r] = true ranks[#ranks + 1] = tostring(r) end
+    end
+    st[key] = { ranks = table.concat(ranks, ","), rev = ns.Now(), by = ns.Me() }
+    shareRanks()
+    changed()
+    return true
+end
+
+local rankAnswer
+ns.Comm.On("ER", function(sender, p)
+    -- someone answered an ERQ: no need for us to
+    if rankAnswer then rankAnswer:Cancel() rankAnswer = nil end
+    local ranks, rev, by = p[2], tonumber(p[3]), p[4]
+    if not ranks or not ranks:match("^[%d,]+$") or not rev or not by or by == "" then return end
+    -- set by the guild master; passed on by him or by anyone who may manage events
+    local m = D.Member(by)
+    if not (m and m.rank == 0) and not ns.SameChar(by, ns.Me()) then return end
+    if not ns.SameChar(sender, by) and not D.CanManageEvents(sender) and not D.IsOfficer(sender) then
+        -- a newcomer knows no ticked ranks yet: the sender is fine if the list he passes on includes his rank
+        local sm = D.Member(sender)
+        local ok = false
+        if sm then
+            for r in ranks:gmatch("%d+") do if tonumber(r) == sm.rank then ok = true end end
+        end
+        if not ok then return end
+    end
+    local st, key = rankStore()
+    if not st then return end
+    local cur = st[key]
+    if cur and (cur.rev or 0) >= rev then return end
+    st[key] = { ranks = ranks, rev = rev, by = ns.Canon(by) }
+    changed()
+end)
+
+ns.Comm.On("ERQ", function()
+    -- answered by someone whose word the asker accepts: the guild master or a rank that may manage events
+    if not D.EventRanks() or rankAnswer or not D.ICanManageEvents() then return end
+    rankAnswer = C_Timer.NewTimer(1 + math.random() * 4, function()
+        rankAnswer = nil
+        shareRanks()
+    end)
+end)
+
+ns.On("PLAYER_ENTERING_WORLD", function()
+    C_Timer.After(25, function()
+        if not ns.IsMember() then return end
+        if amGM() then shareRanks() else ns.Comm.Send("ERQ", "ERQ") end
+    end)
+end)
+
 function D.IAmOfficer()
     if not IsInGuild() then return false end
     if C_GuildInfo and C_GuildInfo.IsGuildOfficer then
@@ -581,7 +696,7 @@ end
 
 -- create (fields.id == nil) or edit an event; officers only
 function D.Save(fields)
-    if not D.IAmOfficer() then return nil, "Створювати події можуть лише офіцери" end
+    if not D.ICanManageEvents() then return nil, "Твоє звання не може створювати події" end
     local store = D.Store()
     if not store then return nil, "Ти не в гільдії" end
     local old = fields.id and store[fields.id]
@@ -602,7 +717,7 @@ function D.Save(fields)
 end
 
 function D.Delete(id)
-    if not D.IAmOfficer() then return end
+    if not D.ICanManageEvents() then return end
     local store = D.Store()
     local ev = store and store[id]
     if not ev then return end
@@ -632,8 +747,10 @@ end
 -- ---------------------------------------------------------------------------
 
 local function senderMayWriteEvent(sender, creator)
-    -- an officer, or anybody passing on an event an officer made
-    return D.IsOfficer(sender) or (creator ~= "" and D.IsOfficer(creator))
+    -- someone who may manage events, or anybody passing on an event such a person made
+    -- (officers too, so events from clients that don't know the ticked ranks yet still pass)
+    return D.CanManageEvents(sender) or D.IsOfficer(sender)
+        or (creator ~= "" and (D.CanManageEvents(creator) or D.IsOfficer(creator)))
 end
 
 Comm.On("E", function(sender, p)

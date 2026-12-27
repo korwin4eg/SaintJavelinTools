@@ -717,7 +717,7 @@ function UI.RefreshDetails()
     r.body:Show()
     local b = r.body
     local kind = D.KIND[ev.kind] or D.KIND.O
-    local officer = D.IAmOfficer()
+    local officer = D.ICanManageEvents()
     local me = ns.Me()
 
     b.icon:SetTexture(kind.icon)
@@ -958,8 +958,8 @@ local function buildDialog()
 end
 
 function UI.OpenDialog(ev)
-    if not D.IAmOfficer() then
-        ns.Print("створювати й редагувати події можуть лише офіцери")
+    if not D.ICanManageEvents() then
+        ns.Print("твоє звання не може створювати й редагувати події")
         return
     end
     dlg = dlg or buildDialog()
@@ -1056,7 +1056,7 @@ function UI.AnnouncedRecently(ev)
 end
 
 function UI.Announce(ev)
-    if not D.IAmOfficer() then return end
+    if not D.ICanManageEvents() then return end
     if ev.start < ns.Now() or UI.AnnouncedRecently(ev) then return end
     announced[ev.id] = GetTime()
     ns.SendChat(UI.AnnounceText(ev), "GUILD")
@@ -1085,7 +1085,7 @@ function UI.Refresh()
     page.left:SetShown(inGuild)
     page.right:SetShown(inGuild)
     if not inGuild then return end
-    page.newBtn:SetShown(D.IAmOfficer())
+    page.newBtn:SetShown(D.ICanManageEvents())
     page.cal:Update()
     UI.RefreshList()
     UI.RefreshDetails()
