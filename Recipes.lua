@@ -146,17 +146,37 @@ local function initRecipeRow(row, d)
 end
 
 -- tabs, two rows of four: the crafting professions (game data: English), then enchants,
--- potions, flasks and cooking
+-- Alchemy, First Aid and Cooking
 local CATS = {
     { key = "164", label = "Blacksmithing", prof = 164 },
     { key = "165", label = "Leatherworking", prof = 165 },
     { key = "197", label = "Tailoring", prof = 197 },
     { key = "202", label = "Engineering", prof = 202 },
     { key = "ench", label = "Енчанти" },
-    { key = "potion", label = "Зілля" },
-    { key = "flask", label = "Фласки" },
+    { key = "171", label = "Alchemy", prof = 171 },
+    { key = "129", label = "First Aid", prof = 129 },
     { key = "185", label = "Cooking", prof = 185 },
 }
+
+-- Alchemy groups by the English name (the item's class is often just "Consumable" here)
+local ALCH_ORDER = { "Flasks", "Elixirs", "Potions", "Transmutes", "Oils", "Other" }
+local ALCH_RANK = {}
+for i, c in ipairs(ALCH_ORDER) do ALCH_RANK[c] = i end
+local ALCH_BY_CLASS = { Flask = "Flasks", Elixir = "Elixirs", Potion = "Potions" }
+local function alchCategory(key)
+    local en = R.EnglishRecipeName(key)
+    if en then
+        if en:find("^Transmute") then return "Transmutes" end
+        if en:find("Flask", 1, true) then return "Flasks" end
+        if en:find("Elixir", 1, true) then return "Elixirs" end
+        if en:find("Potion", 1, true) or en:find("Draught", 1, true) then return "Potions" end
+        if en:find("Oil", 1, true) then return "Oils" end
+    else
+        R.RequestDetails(key)
+    end
+    return ALCH_BY_CLASS[R.ItemCategory(key) or ""] or "Other"
+end
+
 local CAT_BY_KEY = {}
 for _, c in ipairs(CATS) do CAT_BY_KEY[c.key] = c end
 sel.cat = "164"
@@ -173,6 +193,8 @@ local function buildLeft(p)
     left:SetPoint("BOTTOMLEFT")
     left:SetWidth(LEFT_W)
 
+    -- the potion and flask tabs of 0.6.14 and earlier are Alchemy now
+    if ns.db.recipeTab == "potion" or ns.db.recipeTab == "flask" then ns.db.recipeTab = "171" end
     if ns.db.recipeTab and CAT_BY_KEY[ns.db.recipeTab] then sel.cat = ns.db.recipeTab end
     page.cats = {}
     local perRow = 4
@@ -404,6 +426,9 @@ function UI.RefreshList()
     elseif tab and tab.prof == 185 then
         catOf = function(e) return R.FoodCategory(e.key) or "Other" end
         rankOf = R.FoodRank
+    elseif tab and tab.prof == 171 then
+        catOf = function(e) return alchCategory(e.key) end
+        rankOf = function(c) return ALCH_RANK[c] or 50 end
     elseif tab and tab.prof then
         catOf = function(e) return R.ItemCategory(e.key) or "Other" end
         rankOf = R.GroupRank

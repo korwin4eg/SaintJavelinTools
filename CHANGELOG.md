@@ -1,5 +1,8 @@
 # Saint Javelin Tools
 
+## Unreleased
+- Recipes: the "Зілля" and "Фласки" tabs are one "Alchemy" tab now, with groups for Flasks, Elixirs (they were not shown before), Potions, Transmutes and Oils; the freed place holds a new "First Aid" tab.
+
 ## 0.6.15
 - Recipes on game clients in other languages: enchant slots and stats are taken from the recipe's English name, Cooking groups and buff/enchant sizes are worked out by English clients and sent with the recipe, and item groups (Cloth, Leather, Potion, Elixir...) come from the item's class number instead of its translated name. Such clients ask the guild once for what they can't read themselves, so recipes no longer pile up under "Other".
 
