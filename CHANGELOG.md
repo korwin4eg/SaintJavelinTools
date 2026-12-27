@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Events: the guild master chooses which guild ranks may create, edit, delete and announce events — a checkbox per rank in Settings ("Хто може створювати події"). Until he does, it stays as before: the officer ranks. The choice syncs to the whole guild.
+- Settings: hints wrap within the left column instead of running under the rank list.
 
 ## 0.6.13
 - Recipes: no more "SetShown() blocked" in combat — the column with the secure scan buttons is shown or hidden only when that changes, and out of combat.

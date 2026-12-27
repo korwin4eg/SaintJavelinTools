@@ -47,10 +47,12 @@ local function build(p)
             if opt.hint then
                 local hint = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
                 hint:SetPoint("TOPLEFT", 50, y + 2)
-                hint:SetPoint("RIGHT", -20, 0)
+                -- the left column only: the right one has the event ranks
+                hint:SetWidth(400)
                 hint:SetJustifyH("LEFT")
+                hint:SetWordWrap(true)
                 hint:SetText(opt.hint)
-                y = y - 16
+                y = y - math.max(16, math.ceil(hint:GetStringHeight() or 16) + 4)
             end
             y = y - 6
         end
@@ -105,7 +107,7 @@ local function build(p)
 
     -- which ranks may create events: a checkbox per guild rank, the guild master ticks them
     local col = CreateFrame("Frame", nil, p)
-    col:SetPoint("TOPLEFT", 470, -6)
+    col:SetPoint("TOPLEFT", 480, -6)
     col:SetSize(360, 400)
     local rh = col:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     rh:SetPoint("TOPLEFT", 0, -6)
