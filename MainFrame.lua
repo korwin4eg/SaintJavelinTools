@@ -586,7 +586,11 @@ function ns.CreateMainFrame()
         f.pages[i] = page
         local def = ns.pages[i]
         if def then
-            if def.build then def.build(page) end
+            -- one page failing to build must not take the whole window down
+            if def.build then
+                local ok, err = pcall(def.build, page)
+                if not ok then geterrorhandler()(err) end
+            end
             if def.onShow then page:SetScript("OnShow", def.onShow) end
             if def.onHide then page:SetScript("OnHide", def.onHide) end
         end
