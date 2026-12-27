@@ -467,15 +467,14 @@ function R.UpdateDonateLine()
     if not dn then return end
     if not DN then dn:Hide() return end
     local info, amount = DN.MyInfo(), DN.Amount()
+    -- calm, no highlight: the donation is voluntary
+    dn.bg:SetColorTexture(1, 1, 1, 0.05)
     if info.paid then
-        dn.bg:SetColorTexture(0.1, 0.6, 0.2, 0.2)
-        dn.text:SetText(("|cff40ff40Тижневий внесок зроблено|r (%s)"):format(DN.Money(info.week)))
+        dn.text:SetText(("|cff80d090Дякуємо за внесок цього тижня|r (%s)"):format(DN.Money(info.week)))
     elseif info.week > 0 then
-        dn.bg:SetColorTexture(1, 0.55, 0.05, 0.35)
-        dn.text:SetText(("|cffffb030Цього тижня внесено %s з %s|r"):format(DN.Money(info.week), DN.Money(amount)))
+        dn.text:SetText(("|cffc8c8c8Цього тижня внесено %s — дякуємо!|r"):format(DN.Money(info.week)))
     else
-        dn.bg:SetColorTexture(1, 0.4, 0.05, 0.45)
-        dn.text:SetText(("|cffffb030Цього тижня внесок (%s) ще не зроблено|r"):format(DN.Money(amount)))
+        dn.text:SetText(("|cffc8c8c8Цього тижня можна підтримати гільдію внеском (%s)|r"):format(DN.Money(amount)))
     end
     dn:SetWidth(math.max(200, dn.text:GetStringWidth() + 20))
     dn:Show()
@@ -556,7 +555,7 @@ local function build(p)
     dn:SetPoint("RIGHT", count, "LEFT", -16, 0)
     dn.bg = dn:CreateTexture(nil, "BACKGROUND")
     dn.bg:SetAllPoints()
-    dn.bg:SetColorTexture(1, 0.55, 0.05, 0.25)
+    dn.bg:SetColorTexture(1, 1, 1, 0.05)
     dn.text = dn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     dn.text:SetPoint("CENTER")
     dn:EnableMouse(true)
