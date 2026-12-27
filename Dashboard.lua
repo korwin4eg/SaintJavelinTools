@@ -54,32 +54,51 @@ local function buildLeft(p)
     emblem:SetTexture(EMBLEM)
     -- the picture sits in the middle of a 512x512 texture: 344 wide, 512 high
     emblem:SetTexCoord(84 / 512, 428 / 512, 0, 1)
-    emblem:SetSize(200, 298)
-    emblem:SetPoint("TOP", 0, -14)
+    emblem:SetSize(160, 238)
+    emblem:SetPoint("TOP", 0, -12)
 
     local name = left:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    name:SetPoint("TOP", emblem, "BOTTOM", 0, -12)
+    name:SetPoint("TOP", emblem, "BOTTOM", 0, -8)
     name:SetText(ns.GUILD_NAME)
     name:SetTextColor(C.yellow[1], C.yellow[2], C.yellow[3])
 
     local line = UI.Tex(left, "ARTWORK", C.blue)
     line:SetSize(LEFT_W - 60, 2)
-    line:SetPoint("TOP", name, "BOTTOM", 0, -8)
+    line:SetPoint("TOP", name, "BOTTOM", 0, -6)
 
-    local stats = left:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    stats:SetPoint("TOP", line, "BOTTOM", 0, -10)
+    local stats = left:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    stats:SetPoint("TOP", line, "BOTTOM", 0, -8)
     stats:SetWidth(LEFT_W - 20)
     stats:SetJustifyH("CENTER")
-    stats:SetSpacing(4)
+    stats:SetSpacing(3)
     p.stats = stats
 
-    local discord = UI.Button(left, "Наш Discord", 150, 24, "primary")
-    discord:SetPoint("BOTTOM", 0, 14)
-    discord:SetScript("OnClick", function()
-        if ns.RecipesUI and ns.RecipesUI.ShowURL then
-            ns.RecipesUI.ShowURL(ns.DISCORD_URL, nil, "Discord гільдії", "Ctrl+C — скопіювати, потім встав у браузер")
-        end
-    end)
+    -- level 60: how many, and who got there last
+    local h60 = UI.Heading(left, "60-й рівень")
+    h60:SetPoint("TOPLEFT", 14, -340)
+    local s60 = left:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    s60:SetPoint("TOPLEFT", h60, "BOTTOMLEFT", 0, -6)
+    s60:SetWidth(LEFT_W - 28)
+    s60:SetJustifyH("LEFT")
+    s60:SetSpacing(3)
+    p.s60 = s60
+    local recent = left:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    recent:SetPoint("TOPLEFT", s60, "BOTTOMLEFT", 0, -8)
+    recent:SetText("Нещодавно взяли 60:")
+    p.dings = {}
+    for i = 1, 5 do
+        local r = left:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r:SetPoint("TOPLEFT", recent, "BOTTOMLEFT", 6, -4 - (i - 1) * 15)
+        r:SetWidth(LEFT_W - 40)
+        r:SetJustifyH("LEFT")
+        r:SetWordWrap(false)
+        p.dings[i] = r
+    end
+    p.dingsEmpty = left:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    p.dingsEmpty:SetPoint("TOPLEFT", recent, "BOTTOMLEFT", 6, -4)
+    p.dingsEmpty:SetWidth(LEFT_W - 40)
+    p.dingsEmpty:SetJustifyH("LEFT")
+    p.dingsEmpty:SetText("Аддон ще не бачив, хто взяв 60-й. Список наповнюватиметься сам.")
     return left
 end
 
@@ -98,45 +117,121 @@ local function refreshStats()
             end
         end
     end
-    page.stats:SetText(("Учасників: |cffffffff%d|r\nЗараз у грі: |cff40ff40%d|r\nЗ аддоном онлайн: |cff4da6ff%d|r")
+    page.stats:SetText(("Учасників: |cffffffff%d|r, у грі: |cff40ff40%d|r\nЗ аддоном зараз: |cff4da6ff%d|r")
         :format(total, online, withAddon))
+
+    local NW = ns.News
+    if not NW then return end
+    local st = NW.LevelStats()
+    local share = st.total > 0 and math.floor(st.at60 / st.total * 100 + 0.5) or 0
+    page.s60:SetText(("|cffffffff%d|r з %d учасників (%d%%)\nЗараз у грі: |cff40ff40%d|r, за тиждень нових: |cffffd100%d|r")
+        :format(st.at60, st.total, share, st.online60, st.week))
+    local list = NW.RecentDings(5)
+    page.dingsEmpty:SetShown(#list == 0)
+    for i, r in ipairs(page.dings) do
+        local d = list[i]
+        if d then
+            r:SetText(("%s  |cff8c8c8c%s|r"):format(ns.ColorName(ns.Short(d.name), d.classFile), date("%d.%m %H:%M", d.ts)))
+            r:Show()
+        else
+            r:Hide()
+        end
+    end
 end
 
 -- ---------------------------------------------------------------------------
--- guild message of the day
+-- the guild announcement (the addon's own, officers write it)
 -- ---------------------------------------------------------------------------
+
+local annDlg
+
+local function openAnnDialog()
+    local NW = ns.News
+    if not NW.CanEdit() then return end
+    if not annDlg then
+        local f = UI.Window(nil, UIParent, 480, 300, { title = "Оголошення гільдії" })
+        f:SetFrameStrata("DIALOG")
+        f:SetPoint("CENTER")
+        local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        hint:SetPoint("TOPLEFT", 16, -40)
+        hint:SetPoint("RIGHT", -16, 0)
+        hint:SetJustifyH("LEFT")
+        hint:SetText("Бачать усі, у кого стоїть аддон. Залиш порожнім, щоб прибрати оголошення.")
+        local e = UI.Edit(f, 448, 170)
+        e:SetPoint("TOPLEFT", 16, -60)
+        e:SetMultiLine(true)
+        e:SetTextInsets(8, 8, 6, 6)
+        e:SetMaxBytes(NW.ANN_MAX)
+        e:SetFont(UI.CHAT_FONT_FILE, 13, "")
+        e:SetScript("OnEscapePressed", function() f:Hide() end)
+        f.edit = e
+        f.count = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        f.count:SetPoint("TOPRIGHT", e, "BOTTOMRIGHT", 0, -4)
+        e:HookScript("OnTextChanged", function(self)
+            f.count:SetText(("%d / %d"):format(#(self:GetText() or ""), NW.ANN_MAX))
+        end)
+        local ok = UI.Button(f, "Зберегти", 100, 24, "primary")
+        ok:SetPoint("BOTTOMRIGHT", -16, 12)
+        local cancel = UI.Button(f, "Скасувати", 100, 24)
+        cancel:SetPoint("RIGHT", ok, "LEFT", -8, 0)
+        cancel:SetScript("OnClick", function() f:Hide() end)
+        ok:SetScript("OnClick", function()
+            if NW.SetAnnouncement(e:GetText()) then f:Hide() end
+        end)
+        annDlg = f
+    end
+    local a = NW.Announcement()
+    annDlg.edit:SetText(a and a.text or "")
+    annDlg:Show()
+    annDlg.edit:SetFocus()
+end
 
 local function buildMotd(p, right)
     local f = panel(right, "Оголошення гільдії")
     f:SetPoint("TOPLEFT", right, "TOPLEFT", 0, 0)
     f:SetPoint("TOPRIGHT", right, "TOPRIGHT", 0, 0)
-    f:SetHeight(110)
+    f:SetHeight(130)
+    local edit = UI.Button(f, "Редагувати", 100, 20)
+    edit:SetPoint("TOPRIGHT", -8, -6)
+    edit:SetScript("OnClick", openAnnDialog)
+    f.edit = edit
     local text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     text:SetPoint("TOPLEFT", 12, -30)
     text:SetPoint("RIGHT", -12, 0)
     text:SetJustifyH("LEFT")
     text:SetJustifyV("TOP")
     text:SetSpacing(2)
-    text:SetMaxLines(3)
+    text:SetMaxLines(5)
     text:SetFont(UI.CHAT_FONT_FILE, 13, "")
     local info = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    info:SetPoint("BOTTOMLEFT", 12, 8)
-    info:SetPoint("RIGHT", -12, 0)
-    info:SetJustifyH("LEFT")
-    info:SetMaxLines(2)
-    p.motd, p.info = text, info
+    info:SetPoint("BOTTOMRIGHT", -12, 6)
+    info:SetJustifyH("RIGHT")
+    -- the whole text on hover, when it is too long for the panel
+    f:EnableMouse(true)
+    f:SetScript("OnEnter", function(self)
+        local a = ns.News and ns.News.Announcement()
+        if not a or not text:IsTruncated() then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(a.text, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", GameTooltip_Hide)
+    p.motd, p.info, p.annPanel = text, info, f
     return f
 end
 
 local function refreshMotd()
-    local motd = GetGuildRosterMOTD and GetGuildRosterMOTD() or ""
-    if type(motd) ~= "string" or ns.Secret(motd) or motd == "" then
-        motd = "|cff8c8c8cОголошення гільдії поки порожнє. Його змінюють у стандартному вікні гільдії.|r"
+    local NW = ns.News
+    local a = NW and NW.Announcement()
+    page.annPanel.edit:SetShown(NW and NW.CanEdit() or false)
+    if a then
+        page.motd:SetText(a.text)
+        page.info:SetText(("%s, %s"):format(a.by and ns.Short(a.by) or "?", date("%d.%m.%Y %H:%M", a.rev)))
+    else
+        page.motd:SetText(NW and NW.CanEdit() and "|cff8c8c8cОголошень поки немає. Натисни \"Редагувати\", щоб написати перше.|r"
+            or "|cff8c8c8cОголошень поки немає.|r")
+        page.info:SetText("")
     end
-    page.motd:SetText(motd)
-    local info = GetGuildInfoText and GetGuildInfoText() or ""
-    if type(info) ~= "string" or ns.Secret(info) then info = "" end
-    page.info:SetText(info:gsub("\n+", "  "))
 end
 
 -- ---------------------------------------------------------------------------
@@ -500,9 +595,10 @@ local function queue()
 end
 
 ns.Listen("POLLS_CHANGED", queue)
+ns.Listen("NEWS_CHANGED", queue)
 ns.Listen("EVENTS_CHANGED", queue)
 ns.Listen("MEMBERSHIP_CHANGED", queue)
-for _, e in ipairs({ "GUILD_MOTD", "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE" }) do
+for _, e in ipairs({ "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE" }) do
     ns.On(e, function() if page and page:IsVisible() then queue() end end)
 end
 

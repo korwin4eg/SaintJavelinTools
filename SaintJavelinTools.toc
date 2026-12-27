@@ -20,6 +20,7 @@ Chat.lua
 EventsData.lua
 Donations.lua
 Polls.lua
+News.lua
 EventsCalendar.lua
 Events.lua
 Map.lua
