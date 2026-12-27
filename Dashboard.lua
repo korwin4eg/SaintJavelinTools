@@ -73,8 +73,8 @@ local function buildLeft(p)
 
     -- level 60: how many, and who got there last
     local h60 = UI.Heading(left, "60-й рівень")
-    h60:SetPoint("TOP", stats, "BOTTOM", 0, -22)
-    h60:SetPoint("LEFT", left, "LEFT", 14, 0)
+    -- at the bottom of the column: heading, two lines, "recent" and five names fit in 160 px
+    h60:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 14, 160)
     local s60 = left:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     s60:SetPoint("TOPLEFT", h60, "BOTTOMLEFT", 0, -6)
     s60:SetWidth(LEFT_W - 28)
