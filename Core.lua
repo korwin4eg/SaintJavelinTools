@@ -420,16 +420,18 @@ SlashCmdList.SAINTJAVELINTOOLS = function(msg)
     msg = (msg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
     if msg == "" then
         ns.Toggle()
-    elseif msg == "roster" or msg == "склад" then
+    elseif msg == "home" or msg == "головна" then
         ns.Show(1)
-    elseif msg == "chat" or msg == "чат" then
+    elseif msg == "roster" or msg == "склад" then
         ns.Show(2)
-    elseif msg == "events" or msg == "події" then
+    elseif msg == "chat" or msg == "чат" then
         ns.Show(3)
-    elseif msg == "recipes" or msg == "рецепти" then
+    elseif msg == "events" or msg == "події" then
         ns.Show(4)
-    elseif msg == "settings" or msg == "налаштування" then
+    elseif msg == "recipes" or msg == "рецепти" then
         ns.Show(5)
+    elseif msg == "settings" or msg == "налаштування" then
+        ns.Show(6)
     elseif msg == "minimap" then
         ns.db.minimap.hide = not ns.db.minimap.hide
         if ns.UpdateMinimapButton then ns.UpdateMinimapButton() end
@@ -448,7 +450,7 @@ SlashCmdList.SAINTJAVELINTOOLS = function(msg)
         end
         ns.Print("позицію, розмір і масштаб вікна скинуто")
     else
-        ns.Print("/sjt — вікно гільдії; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt status — стан зв'язку з гільдією; /sjt reset — скинути позицію, розмір і масштаб")
+        ns.Print("/sjt — вікно гільдії; /sjt home — головна; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt status — стан зв'язку з гільдією; /sjt reset — скинути позицію, розмір і масштаб")
     end
 end
 

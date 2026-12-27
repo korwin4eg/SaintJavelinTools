@@ -52,7 +52,7 @@ ns.OnLoad(function()
     border:SetPoint("TOPLEFT")
 
     button:SetScript("OnClick", function(_, mouse)
-        if mouse == "RightButton" then ns.Show(2) else ns.Toggle() end
+        if mouse == "RightButton" then ns.Show(3) else ns.Toggle() end
     end)
     button:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", onDragUpdate) end)
     button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)

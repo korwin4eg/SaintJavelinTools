@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: |cff4da6ffSaint Javelin|r Tools
-## Notes: Вікно гільдії: склад, гільд-чат, події з записом у рейди, рецепти гільдії.
+## Notes: Вікно гільдії: головна з оголошеннями й опитуваннями, склад, гільд-чат, події з записом у рейди, рецепти гільдії.
 ## Author: Saint Javelin
 ## X-Curse-Project-ID: 1863537
 ## Version: @project-version@
@@ -19,6 +19,7 @@ Roster.lua
 Chat.lua
 EventsData.lua
 Donations.lua
+Polls.lua
 EventsCalendar.lua
 Events.lua
 Map.lua
@@ -26,4 +27,5 @@ MapPins.xml
 RecipesData.lua
 Recipes.lua
 Settings.lua
+Dashboard.lua
 MinimapButton.lua

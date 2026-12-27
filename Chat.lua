@@ -185,8 +185,8 @@ local function build(p)
                     root:CreateButton("Шепнути", function() ns.Whisper(who) end)
                     root:CreateButton("Запросити в групу", function() ns.InviteToGroup(who) end)
                     root:CreateButton("Копіювати нік", function()
-                        if ns.UI.ShowURL then
-                            ns.UI.ShowURL(ns.Short(who), nil, "Нік гравця", "Ctrl+C — скопіювати")
+                        if ns.RecipesUI and ns.RecipesUI.ShowURL then
+                            ns.RecipesUI.ShowURL(ns.Short(who), nil, "Нік гравця", "Ctrl+C — скопіювати")
                         end
                     end)
                 end)
@@ -318,7 +318,7 @@ function C.SetCopyMode(on)
     end
 end
 
-ns.RegisterPage(2, {
+ns.RegisterPage(3, {
     build = build,
     onShow = function()
         unread = 0

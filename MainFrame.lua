@@ -4,6 +4,7 @@ local WIDTH, HEIGHT = 1000, 600         -- default size
 local MIN_W, MIN_H = 880, 520
 local MAX_W, MAX_H = 1600, 1100
 local TABS = {
+    { key = "home",   label = "Головна",       icon = "Interface\\AddOns\\SaintJavelinTools\\Textures\\Emblem" },
     { key = "roster", label = "Склад гільдії", icon = "Interface\\Icons\\Spell_Holy_PrayerOfFortitude" },
     { key = "chat",   label = "Гільд-чат",     icon = "Interface\\Icons\\INV_Letter_02" },
     { key = "events", label = "Події",         icon = "Interface\\Icons\\INV_Misc_Note_06" },
@@ -416,7 +417,7 @@ function ns.ApplyGate()
 end
 
 ns.Listen("MEMBERSHIP_CHANGED", function()
-    if ns.frame and ns.frame:IsShown() then ns.Show() end
+    if ns.frame and ns.frame:IsShown() then ns.Show(ns.db.tab) end
 end)
 
 function ns.SelectTab(index)
@@ -605,7 +606,8 @@ end
 function ns.Show(index)
     local f = ns.CreateMainFrame()
     f:Show()
-    ns.SelectTab(index or ns.db.tab or 1)
+    -- the window opens on the dashboard
+    ns.SelectTab(index or 1)
 end
 
 function ns.Toggle()

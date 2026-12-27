@@ -1014,6 +1014,16 @@ function UI.SaveDialog()
     UI.Refresh()
 end
 
+-- open one event (from the dashboard)
+function UI.Open(id)
+    local ev = D.Get(id)
+    if not ev then return end
+    sel.id = id
+    sel.day = Cal.DayKey(ev.start)
+    if page then page.cal:Select(sel.day) end
+    UI.Refresh()
+end
+
 -- ---------------------------------------------------------------------------
 -- group invites from the signup lists
 -- ---------------------------------------------------------------------------
@@ -1103,7 +1113,7 @@ end
 ns.Listen("EVENTS_CHANGED", queueRefresh)
 ns.On("GUILD_ROSTER_UPDATE", function() if page and page:IsVisible() then queueRefresh() end end)
 
-ns.RegisterPage(3, {
+ns.RegisterPage(4, {
     build = function(p)
         page = p
         page.left = buildLeft(p)

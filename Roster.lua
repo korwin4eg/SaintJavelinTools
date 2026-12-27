@@ -629,7 +629,7 @@ local function build(p)
 end
 
 local ticker
-ns.RegisterPage(1, {
+ns.RegisterPage(2, {
     build = build,
     onShow = function()
         ns.RequestRoster()

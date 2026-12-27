@@ -172,7 +172,7 @@ local function build(p)
     version:SetText("Saint Javelin Tools " .. v .. "  —  /sjt відкриває вікно")
 end
 
-ns.RegisterPage(5, {
+ns.RegisterPage(6, {
     build = build,
     onShow = function(p)
         if p.updateDonate then p.updateDonate() end

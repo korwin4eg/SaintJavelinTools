@@ -1,6 +1,9 @@
 # Saint Javelin Tools
 
 ## Unreleased
+- New first tab "Головна" (the window opens on it): the guild emblem, members and who is online, the guild message of the day, the next events (click one to open it) and guild polls.
+- Guild polls: officers ask a question with 2 to 5 answers for 1 to 14 days; every member votes once (a second click takes the vote back), sees the counts and, on hover, who chose what. Polls sync across the guild; ended ones stay visible for three days.
+- Guild chat tab: "Копіювати нік" in the player menu works again.
 - Weekly donation tooltips (the bank button and the line in the roster) now say the donation is voluntary, with a thank-you.
 - The donation line at the top of the roster is calm now: no orange highlight, "Цього тижня можна підтримати гільдію внеском"; only the button at the guild bank still glows.
 - Events: the guild master chooses which guild ranks may create, edit, delete and announce events — a checkbox per rank in Settings ("Хто може створювати події"). Until he does, it stays as before: the officer ranks. The choice syncs to the whole guild.

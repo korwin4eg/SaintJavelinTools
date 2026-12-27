@@ -1366,7 +1366,7 @@ for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
     ns.On(e, function() if page and page:IsVisible() then queueRefresh() end end)
 end
 
-ns.RegisterPage(4, {
+ns.RegisterPage(5, {
     build = function(p)
         page = p
         page.left = buildLeft(p)
