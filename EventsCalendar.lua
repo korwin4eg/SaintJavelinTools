@@ -109,7 +109,9 @@ function Cal.Create(parent, onSelect)
             t:SetColorTexture(1, 0.82, 0, 1)
             t:SetPoint(edge[1])
             t:SetPoint(edge[2])
-            if edge[3] then t:SetWidth(1) else t:SetHeight(1) end
+            -- 2 px and no pixel snapping: a 1 px line at a scaled, fractional position can vanish
+            if edge[3] then t:SetWidth(2) else t:SetHeight(2) end
+            if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) t:SetTexelSnappingBias(0) end
             t:Hide()
             cell.today[#cell.today + 1] = t
         end
