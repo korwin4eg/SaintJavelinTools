@@ -131,9 +131,16 @@ local function rollPattern()
     return ROLL_PATTERN
 end
 
-local function sortedRolls(it)
+-- main spec rolls 1-100, off spec 1-99
+local SPEC_MAX = { ms = 100, os = 99 }
+local SPEC_LABEL = { ms = "MS — мейн спек (1-100)", os = "OS — офспек (1-99)" }
+
+-- the rolls of one spec (or all), highest first
+local function sortedRolls(it, spec)
     local list = {}
-    for _, r in ipairs(it.rolls) do list[#list + 1] = r end
+    for _, r in ipairs(it.rolls) do
+        if not spec or r.spec == spec then list[#list + 1] = r end
+    end
     table.sort(list, function(a, b)
         if a.value ~= b.value then return a.value > b.value end
         return a.at < b.at
@@ -141,12 +148,25 @@ local function sortedRolls(it)
     return list
 end
 
+-- who wins: main spec first; off spec only when nobody rolled for main spec
+local function winners(it)
+    local ms = sortedRolls(it, "ms")
+    local list, spec = ms, "ms"
+    if #ms == 0 then list, spec = sortedRolls(it, "os"), "os" end
+    local out = {}
+    for _, r in ipairs(list) do
+        if r.value == list[1].value then out[#out + 1] = r end
+    end
+    return out, spec
+end
+
 local function onRoll(msg)
     if not active or active.given or active.gone or not ns.Plain(msg) then return end
     local name, value, lo, hi = msg:match(rollPattern())
     if not name then return end
     value, lo, hi = tonumber(value), tonumber(lo), tonumber(hi)
-    if not value or lo ~= 1 or hi ~= 100 then return end
+    if not value or lo ~= 1 or (hi ~= 100 and hi ~= 99) then return end
+    local spec = hi == 100 and "ms" or "os"
     if not unitOf(name) then return end
     for _, r in ipairs(active.rolls) do
         if ns.SameChar(r.name, name) then
@@ -155,7 +175,7 @@ local function onRoll(msg)
             return
         end
     end
-    active.rolls[#active.rolls + 1] = { name = ns.Canon(name), value = value, at = GetTime() }
+    active.rolls[#active.rolls + 1] = { name = ns.Canon(name), value = value, spec = spec, at = GetTime() }
     LR.Refresh()
 end
 
@@ -304,8 +324,8 @@ local function statusOf(it)
     if it.gone then return "|cff888888забрано з луту|r" end
     if it == active then return ("|cffffd100йде рол — %d|r"):format(#it.rolls) end
     if #it.rolls > 0 then
-        local top = sortedRolls(it)[1]
-        return ("рол завершено: %s %d"):format(colored(top.name), top.value)
+        local w, spec = winners(it)
+        return ("рол завершено: %s %d (%s)"):format(colored(w[1].name), w[1].value, spec:upper())
     end
     return "|cff888888ще не ролили|r"
 end
@@ -339,15 +359,20 @@ function LR.Refresh()
             row.sel:SetShown(it == selected)
             local live = not it.given and not it.gone
             if runner then
+                row.ms:Hide() row.os:Hide()
                 row.roll:SetShown(true)
                 row.roll:SetEnabled(live)
                 row.roll:SetText(it == active and "Ще раз" or "Roll")
             else
-                local mine = myRollFor(it)
-                row.roll:SetShown(it == active and live)
-                row.roll:SetEnabled(not mine)
-                row.roll:SetText(mine and tostring(mine.value) or "/roll")
+                row.roll:Hide()
             end
+            -- everyone else: MS and OS rolls by the item being rolled for
+            local mine = myRollFor(it)
+            local can = not runner and it == active and live
+            row.ms:SetShown(can and not mine)
+            row.os:SetShown(can and not mine)
+            row.mine:SetShown(not runner and it == active and mine ~= nil)
+            if mine then row.mine:SetText(("%d (%s)"):format(mine.value, mine.spec:upper())) end
             row:Show()
         else
             row:Hide()
@@ -356,20 +381,40 @@ function LR.Refresh()
     frame.empty:SetShown(#items == 0)
     -- the rolls of the selected item
     local it = selected
-    local list = it and sortedRolls(it) or {}
+    -- main spec rolls, then off spec, each under its header
+    local entries = {}
+    local w, wspec = {}, nil
+    if it then
+        w, wspec = winners(it)
+        for _, spec in ipairs({ "ms", "os" }) do
+            local list = sortedRolls(it, spec)
+            if #list > 0 then
+                entries[#entries + 1] = { header = SPEC_LABEL[spec] }
+                for k, r in ipairs(list) do entries[#entries + 1] = { r = r, place = k } end
+            end
+        end
+    end
     frame.rollTitle:SetText(it and it.link or "Обери предмет ліворуч")
-    frame.rollHint:SetShown(it ~= nil and #list == 0)
-    local top = list[1] and list[1].value
-    rollScroll = math.min(rollScroll, math.max(0, #list - ROLL_ROWS))
+    frame.rollHint:SetShown(it ~= nil and #it.rolls == 0)
+    local isWinner = {}
+    for _, r in ipairs(w) do isWinner[r] = true end
+    rollScroll = math.min(rollScroll, math.max(0, #entries - ROLL_ROWS))
     for i, row in ipairs(frame.rollRows) do
-        local r = list[i + rollScroll]
-        if r then
-            local place = i + rollScroll
-            row.place:SetText(place .. ".")
+        local e = entries[i + rollScroll]
+        if e and e.header then
+            row.header:SetText(e.header)
+            row.header:Show()
+            row.place:Hide() row.name:Hide() row.value:Hide() row.give:Hide()
+            row:Show()
+        elseif e then
+            local r = e.r
+            row.header:Hide()
+            row.place:Show() row.name:Show() row.value:Show()
+            row.place:SetText(e.place .. ".")
             row.name:SetText(colored(r.name) .. (r.again and (" |cff888888(ролив ще %d)|r"):format(r.again) or ""))
             row.value:SetText(r.value)
-            local winner = r.value == top
-            row.value:SetTextColor(winner and 0.4 or 1, winner and 1 or 1, winner and 0.4 or 1)
+            local winner = isWinner[r]
+            row.value:SetTextColor(winner and 0.4 or 1, 1, winner and 0.4 or 1)
             local show = runner and winner and not it.given and not it.gone
             row.give:SetShown(show)
             if show then
@@ -381,19 +426,19 @@ function LR.Refresh()
             row:Hide()
         end
     end
-    local ties = 0
-    for _, r in ipairs(list) do if r.value == top then ties = ties + 1 end end
-    frame.tie:SetShown(runner and ties > 1 and not (it and (it.given or it.gone)))
-    -- everyone: roll for the item now being rolled for
-    local mine = it and it == active and myRollFor(it) and true or false
-    frame.myRoll:SetShown(it ~= nil and it == active and not it.given and not it.gone)
-    frame.myRoll:SetEnabled(not mine)
-    frame.myRoll:SetText(mine and "Ти вже ролив" or "/roll")
+    frame.tie:SetShown(runner and #w > 1 and not (it and (it.given or it.gone)))
+    -- everyone: MS or OS roll for the item now being rolled for
+    local mine = it and it == active and myRollFor(it)
+    local live = it ~= nil and it == active and not it.given and not it.gone
+    frame.myMS:SetShown(live and not mine)
+    frame.myOS:SetShown(live and not mine)
+    frame.myDone:SetShown(live and mine and true or false)
+    if mine then frame.myDone:SetText(("Твій рол: %d (%s)"):format(mine.value, mine.spec:upper())) end
 end
 
-local function rollMe()
+local function rollMe(spec)
     if active and not active.given and not active.gone and not myRollFor(active) and RandomRoll then
-        RandomRoll(1, 100)
+        RandomRoll(1, SPEC_MAX[spec] or 100)
     end
 end
 
@@ -401,7 +446,7 @@ local function startRoll(it)
     active, selected = it, it
     it.rolls = {}
     rollScroll = 0
-    say(("[SJT] Рол на %s — пишіть /roll"):format(it.link))
+    say(("[SJT] Рол на %s — MS: /roll, OS: /roll 99"):format(it.link))
     broadcast(("LA^%s^%d"):format(source, indexOf(it)))
     LR.Refresh()
 end
@@ -454,19 +499,32 @@ local function build()
         row.roll:SetPoint("RIGHT", -6, 0)
         row.roll:SetScript("OnClick", function()
             if not row.item then return end
-            if iRunLoot() then startRoll(row.item) else rollMe() end
+            if iRunLoot() then startRoll(row.item) end
         end)
         row.roll:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            if iRunLoot() then
-                GameTooltip:AddLine("Почати рол на цей предмет", 1, 1, 1)
-                GameTooltip:AddLine("Посилання на предмет піде в рейд-чат; роли рахуються заново", 0.7, 0.7, 0.7, true)
-            else
-                GameTooltip:AddLine("Ролити на цей предмет (/roll 1-100)", 1, 1, 1)
-            end
+            GameTooltip:AddLine("Почати рол на цей предмет", 1, 1, 1)
+            GameTooltip:AddLine("Посилання на предмет піде в рейд-чат; роли рахуються заново", 0.7, 0.7, 0.7, true)
             GameTooltip:Show()
         end)
         row.roll:SetScript("OnLeave", GameTooltip_Hide)
+        local function specButton(spec, label, x)
+            local b = UI.Button(row, label, 30, 24, spec == "ms" and "primary" or nil)
+            b:SetPoint("RIGHT", x, 0)
+            b:SetScript("OnClick", function() rollMe(spec) end)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(SPEC_LABEL[spec], 1, 1, 1)
+                GameTooltip:AddLine(("/roll 1-%d"):format(SPEC_MAX[spec]), 0.7, 0.7, 0.7)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", GameTooltip_Hide)
+            return b
+        end
+        row.os = specButton("os", "OS", -6)
+        row.ms = specButton("ms", "MS", -40)
+        row.mine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.mine:SetPoint("RIGHT", -8, 0)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -2)
         row.name:SetPoint("RIGHT", row.roll, "LEFT", -6, 0)
@@ -524,6 +582,9 @@ local function build()
         local bg = row:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
         if i % 2 == 1 then bg:SetColorTexture(1, 1, 1, 0.05) end
+        row.header = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.header:SetPoint("LEFT", 8, 0)
+        row.header:Hide()
         row.place = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         row.place:SetPoint("LEFT", 8, 0)
         row.place:SetWidth(24)
@@ -556,17 +617,31 @@ local function build()
         row.give:SetScript("OnLeave", GameTooltip_Hide)
         frame.rollRows[i] = row
     end
-    frame.myRoll = UI.Button(right, "/roll", 110, 22, "primary")
-    frame.myRoll:SetPoint("TOPRIGHT", -8, -4)
-    frame.myRoll:SetScript("OnClick", rollMe)
-    frame.rollTitle:SetPoint("RIGHT", frame.myRoll, "LEFT", -8, 0)
+    frame.myOS = UI.Button(right, "OS", 50, 22)
+    frame.myOS:SetPoint("TOPRIGHT", -8, -4)
+    frame.myOS:SetScript("OnClick", function() rollMe("os") end)
+    frame.myMS = UI.Button(right, "MS", 50, 22, "primary")
+    frame.myMS:SetPoint("RIGHT", frame.myOS, "LEFT", -4, 0)
+    frame.myMS:SetScript("OnClick", function() rollMe("ms") end)
+    for spec, b in pairs({ ms = frame.myMS, os = frame.myOS }) do
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(SPEC_LABEL[spec], 1, 1, 1)
+            GameTooltip:AddLine(("/roll 1-%d"):format(SPEC_MAX[spec]), 0.7, 0.7, 0.7)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", GameTooltip_Hide)
+    end
+    frame.myDone = right:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    frame.myDone:SetPoint("TOPRIGHT", -10, -9)
+    frame.rollTitle:SetPoint("RIGHT", frame.myMS, "LEFT", -8, 0)
     frame.tie = right:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     frame.tie:SetPoint("BOTTOMLEFT", 8, 8)
     frame.tie:SetText("Нічия — можна натиснути «Ще раз» або віддати будь-кому з переможців")
 
     frame.foot = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     frame.foot:SetPoint("BOTTOMLEFT", 14, 8)
-    frame.foot:SetText("Рахується перший /roll 1-100 кожного гравця з групи")
+    frame.foot:SetText("MS — /roll 1-100, OS — /roll 1-99. Рахується перший рол кожного гравця; MS виграє перед OS")
     frame:Hide()
 end
 
