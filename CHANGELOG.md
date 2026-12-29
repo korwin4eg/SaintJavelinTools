@@ -1,6 +1,6 @@
 # Saint Javelin Tools
 
-## Unreleased
+## 0.6.17
 
 - Events calendar: the gold frame around today is whole again (its sides could vanish at some UI scales).
 - Events: a history — the events of this month and the one before are kept and synced (December's are dropped in February, January's in March); past ones are found by their day in the calendar.
