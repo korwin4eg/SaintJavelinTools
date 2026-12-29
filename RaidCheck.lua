@@ -172,11 +172,29 @@ end
 -- about yourself, so other players' come from their addons.
 -- ---------------------------------------------------------------------------
 
--- icons by the English name of the enchant (items: Brilliant Mana Oil, Brilliant Wizard Oil,
--- Dense Sharpening Stone, Dense Weightstone, Elemental Sharpening Stone)
-local OIL_ITEMS = { { "Mana Oil", 20748 }, { "Wizard Oil", 20749 }, { "Elemental", 18262 },
-    { "Sharpening", 12404 }, { "Weightstone", 12643 } }
-local OIL_DEFAULT_ITEM = 20748
+-- WoW Forever weapon oils and stones: English name -> item (for the icon). Forever has three
+-- ranks of Mana Oil (Minor 20, Lesser 40, Brilliant 45) and four of Wizard Oil, all 30 minutes.
+local OILS = {
+    ["Minor Mana Oil"] = 20745, ["Lesser Mana Oil"] = 20747, ["Brilliant Mana Oil"] = 20748,
+    ["Minor Wizard Oil"] = 20744, ["Lesser Wizard Oil"] = 20746, ["Wizard Oil"] = 20750,
+    ["Brilliant Wizard Oil"] = 20749,
+    ["Shadow Oil"] = 3824, ["Frost Oil"] = 3829,
+    ["Rough Sharpening Stone"] = 2862, ["Coarse Sharpening Stone"] = 2863,
+    ["Heavy Sharpening Stone"] = 2871, ["Solid Sharpening Stone"] = 7964,
+    ["Dense Sharpening Stone"] = 12404, ["Elemental Sharpening Stone"] = 18262,
+    ["Rough Weightstone"] = 3239, ["Coarse Weightstone"] = 3240, ["Heavy Weightstone"] = 3241,
+    ["Solid Weightstone"] = 7965, ["Dense Weightstone"] = 12643,
+}
+-- the oils' enchant ids: the English name on any client language
+local OIL_ENCHANTS = {
+    [2623] = "Minor Wizard Oil", [2624] = "Minor Mana Oil", [2625] = "Lesser Mana Oil",
+    [2626] = "Lesser Wizard Oil", [2627] = "Wizard Oil", [2628] = "Brilliant Wizard Oil",
+    [2629] = "Brilliant Mana Oil",
+}
+-- a name the table lacks: the icon by kind
+local OIL_KINDS = { { "Mana Oil", 20747 }, { "Wizard Oil", 20750 }, { "Sharpening", 12404 },
+    { "Weightstone", 12643 }, { "Oil", 20747 } }
+local OIL_DEFAULT_ITEM = 20747
 
 local function itemIcon(id)
     local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
@@ -185,7 +203,8 @@ local function itemIcon(id)
 end
 
 function RC.OilIcon(name)
-    for _, o in ipairs(OIL_ITEMS) do
+    if name and OILS[name] then return itemIcon(OILS[name]) end
+    for _, o in ipairs(OIL_KINDS) do
         if name and name:find(o[1], 1, true) then return itemIcon(o[2]) end
     end
     return itemIcon(OIL_DEFAULT_ITEM)
@@ -210,6 +229,8 @@ local function myWeapon()
             end
         end
     end
+    -- a known enchant: its English name, whatever the client language
+    if enchantID and OIL_ENCHANTS[enchantID] then name = OIL_ENCHANTS[enchantID] end
     -- game data stays English: another language's name is not sent
     if name and name:find("[\128-\255]") then name = nil end
     return { enchant = enchantID or 0, left = (expMs or 0) / 1000, name = name }
@@ -634,7 +655,7 @@ local function build()
         local t = f:CreateTexture(nil, "ARTWORK")
         t:SetAllPoints()
         t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        t:SetTexture(RC.OilIcon("Mana Oil") or 134400)
+        t:SetTexture(RC.OilIcon("Lesser Mana Oil") or 134400)
         f:EnableMouse(true)
         f:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
