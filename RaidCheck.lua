@@ -233,13 +233,13 @@ end
 
 local function buffIcon(parent)
     local b = CreateFrame("Frame", nil, parent)
-    b:SetSize(44, ROW_H - 4)
+    b:SetSize(CELL_W, ROW_H - 4)
     b.tex = b:CreateTexture(nil, "ARTWORK")
-    b.tex:SetSize(20, 20)
+    b.tex:SetSize(18, 18)
     b.tex:SetPoint("LEFT")
     b.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     b.time = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    b.time:SetPoint("LEFT", b.tex, "RIGHT", 3, 0)
+    b.time:SetPoint("LEFT", b.tex, "RIGHT", 2, 0)
     b:EnableMouse(true)
     b:SetScript("OnEnter", function(self)
         if not self.spell then return end
@@ -266,8 +266,34 @@ local function missing(fs, text)
     fs:Show()
 end
 
-local COLS = { ready = 4, name = 26, flask = 160, elixirs = 230, food = 375, buffs = 445, bless = 705 }
 local ELIXIR_SLOTS = 3
+local CELL_W, SLOT_STEP = 46, 48       -- a buff: icon + time; slots side by side
+-- columns: x = where it starts (its left line), w = its width; cells are centred in it
+local COLS = { ready = 4, name = 26 }
+local COLDEF = {
+    flask   = { x = 160, w = 64 },
+    elixirs = { x = 224, w = 3 * SLOT_STEP + 6 },
+    food    = { x = 374, w = 64 },
+}
+local x0 = 438
+for k, b in ipairs(RAID_BUFFS) do
+    COLDEF[b.key] = { x = x0 + (k - 1) * 62, w = 62 }
+end
+COLDEF.bless = { x = x0 + #RAID_BUFFS * 62, w = 4 * SLOT_STEP + 6 }
+local TABLE_W = COLDEF.bless.x + COLDEF.bless.w + 4
+local function cellX(col, slots)
+    local d = COLDEF[col]
+    local used = (slots or 1) * SLOT_STEP - (SLOT_STEP - CELL_W)
+    return d.x + math.floor((d.w - used) / 2)
+end
+local function missingText(r, col)
+    local d = COLDEF[col]
+    local fs = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
+    fs:SetPoint("LEFT", d.x, 0)
+    fs:SetWidth(d.w)
+    fs:SetJustifyH("CENTER")
+    return fs
+end
 
 local function makeRow(parent, i)
     local r = CreateFrame("Frame", nil, parent)
@@ -291,43 +317,38 @@ local function makeRow(parent, i)
     r.ready:Hide()
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     r.name:SetPoint("LEFT", COLS.name, 0)
-    r.name:SetWidth(COLS.flask - COLS.name - 8)
+    r.name:SetWidth(COLDEF.flask.x - COLS.name - 8)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
     r.flask = buffIcon(r)
-    r.flask:SetPoint("LEFT", COLS.flask, 0)
-    r.noFlask = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
-    r.noFlask:SetPoint("LEFT", COLS.flask, 0)
+    r.flask:SetPoint("LEFT", cellX("flask"), 0)
+    r.noFlask = missingText(r, "flask")
     r.elix = {}
+    local ex = cellX("elixirs", ELIXIR_SLOTS)
     for k = 1, ELIXIR_SLOTS do
         r.elix[k] = buffIcon(r)
-        r.elix[k]:SetPoint("LEFT", COLS.elixirs + (k - 1) * 46, 0)
+        r.elix[k]:SetPoint("LEFT", ex + (k - 1) * SLOT_STEP, 0)
     end
-    r.noElix = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
-    r.noElix:SetPoint("LEFT", COLS.elixirs, 0)
+    r.noElix = missingText(r, "elixirs")
     r.food = buffIcon(r)
-    r.food:SetPoint("LEFT", COLS.food, 0)
-    r.noFood = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
-    r.noFood:SetPoint("LEFT", COLS.food, 0)
+    r.food:SetPoint("LEFT", cellX("food"), 0)
+    r.noFood = missingText(r, "food")
     -- class buffs: one column each, then the paladin blessings
     r.rb, r.noRb = {}, {}
-    for k, b in ipairs(RAID_BUFFS) do
-        local x = COLS.buffs + (k - 1) * 52
+    for _, b in ipairs(RAID_BUFFS) do
         r.rb[b.key] = buffIcon(r)
-        r.rb[b.key]:SetPoint("LEFT", x, 0)
-        local fs = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
-        fs:SetPoint("LEFT", x + 4, 0)
-        r.noRb[b.key] = fs
+        r.rb[b.key]:SetPoint("LEFT", cellX(b.key), 0)
+        r.noRb[b.key] = missingText(r, b.key)
     end
     r.bless = {}
+    local bx = cellX("bless", 4)
     for k = 1, 4 do
         r.bless[k] = buffIcon(r)
-        r.bless[k]:SetPoint("LEFT", COLS.bless + (k - 1) * 46, 0)
+        r.bless[k]:SetPoint("LEFT", bx + (k - 1) * SLOT_STEP, 0)
     end
-    r.noBless = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
-    r.noBless:SetPoint("LEFT", COLS.bless + 4, 0)
+    r.noBless = missingText(r, "bless")
     r.note = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    r.note:SetPoint("LEFT", COLS.flask, 0)
+    r.note:SetPoint("LEFT", COLDEF.flask.x + 8, 0)
     return r
 end
 
@@ -478,6 +499,12 @@ function RC.Refresh()
     end
     for i = #list + 1, #rows do rows[i]:Hide() end
     frame.child:SetHeight(math.max(1, #list * ROW_H))
+    -- tall enough for everyone (at least 10 rows), as far as the screen allows; the rest scrolls
+    local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local maxRows = math.floor(((UIParent:GetHeight() / scale) - 62 - 78 - 60) / ROW_H)
+    local want = math.max(10, math.min(#list, math.max(10, maxRows)))
+    local h = 62 + want * ROW_H + 78 + 4
+    if math.abs(frame:GetHeight() - h) > 1 then frame:SetHeight(h) end
     frame.summary:SetText(("Перевірено: %d   Фласки: |cff40ff40%d|r   Їжа: |cff40ff40%d|r"):format(total, nFlask, nFood))
 end
 
@@ -504,8 +531,8 @@ local function announce()
 end
 
 local function build()
-    frame = UI.Window("SaintJavelinToolsRaidCheck", UIParent, 920, 570, { title = "Рейд-чек: фласки, еліксири, їжа, бафи" })
-    frame:SetPoint("CENTER", 0, 40)
+    frame = UI.Window("SaintJavelinToolsRaidCheck", UIParent, TABLE_W + 24, 62 + 10 * ROW_H + 82, { title = "Рейд-чек: фласки, еліксири, їжа, бафи" })
+    frame:SetPoint("TOP", UIParent, "TOP", 0, -90)   -- grows downwards as the raid fills
     frame:SetFrameStrata("HIGH")
     tinsert(UISpecialFrames, "SaintJavelinToolsRaidCheck")
     local head = CreateFrame("Frame", nil, frame)
@@ -517,10 +544,11 @@ local function build()
     name:SetPoint("LEFT", COLS.name, 0)
     name:SetText("Гравець")
     -- the other columns: the icon of the buff they show, its name on hover
-    local function col(x, spell, label)
+    local function col(key, spell, label)
+        local d = COLDEF[key]
         local f = CreateFrame("Frame", nil, head)
         f:SetSize(22, 22)
-        f:SetPoint("LEFT", x, 0)
+        f:SetPoint("LEFT", d.x + math.floor((d.w - 22) / 2), 0)
         local t = f:CreateTexture(nil, "ARTWORK")
         t:SetAllPoints()
         t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -533,18 +561,18 @@ local function build()
         end)
         f:SetScript("OnLeave", GameTooltip_Hide)
     end
-    col(COLS.flask, 17626, "Фласка")
-    col(COLS.elixirs, 17538, "Еліксири")
-    col(COLS.food, WELL_FED_SPELL, "Їжа (Well Fed)")
-    for k, b in ipairs(RAID_BUFFS) do
-        col(COLS.buffs + (k - 1) * 52, b.spells[#b.spells], spellName(b.spells[#b.spells]) or b.label)
+    col("flask", 17626, "Фласка")
+    col("elixirs", 17538, "Еліксири")
+    col("food", WELL_FED_SPELL, "Їжа (Well Fed)")
+    for _, b in ipairs(RAID_BUFFS) do
+        col(b.key, b.spells[#b.spells], spellName(b.spells[#b.spells]) or b.label)
     end
-    col(COLS.bless, 25898, "Благословення паладина")
+    col("bless", 25898, "Благословення паладина")
     local scroll = CreateFrame("ScrollFrame", nil, frame)
     scroll:SetPoint("TOPLEFT", 12, -62)
     scroll:SetPoint("BOTTOMRIGHT", -12, 78)
     local child = CreateFrame("Frame", nil, scroll)
-    child:SetSize(896, 10)
+    child:SetSize(TABLE_W, 10)
     scroll:SetScrollChild(child)
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(self, d)
@@ -557,9 +585,9 @@ local function build()
     local hbg = head:CreateTexture(nil, "BACKGROUND")
     hbg:SetAllPoints()
     hbg:SetColorTexture(0, 0, 0, 0.45)
-    local edges = { COLS.flask, COLS.elixirs, COLS.food, COLS.buffs }
-    for k = 2, #RAID_BUFFS do edges[#edges + 1] = COLS.buffs + (k - 1) * 52 end
-    edges[#edges + 1] = COLS.bless
+    local edges = { COLDEF.flask.x, COLDEF.elixirs.x, COLDEF.food.x }
+    for _, b in ipairs(RAID_BUFFS) do edges[#edges + 1] = COLDEF[b.key].x end
+    edges[#edges + 1] = COLDEF.bless.x
     -- over the rows, so the stripes don't hide the lines
     local grid = CreateFrame("Frame", nil, frame)
     grid:SetAllPoints()
@@ -568,8 +596,8 @@ local function build()
         local line = grid:CreateTexture(nil, "OVERLAY")
         line:SetColorTexture(1, 1, 1, 0.12)
         line:SetWidth(1)
-        line:SetPoint("TOP", head, "TOPLEFT", x - 6, 0)
-        line:SetPoint("BOTTOM", scroll, "BOTTOMLEFT", x - 6, 0)
+        line:SetPoint("TOP", head, "TOPLEFT", x, 0)
+        line:SetPoint("BOTTOM", scroll, "BOTTOMLEFT", x, 0)
     end
     frame.summary = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     frame.summary:SetPoint("BOTTOMLEFT", 14, 16)
@@ -582,7 +610,7 @@ local function build()
     pl:SetText("Pull")
     local prev = pl
     for _, sec in ipairs({ 10, 15, 30, 60 }) do
-        local b = UI.Button(frame, tostring(sec), 44, 24)
+        local b = UI.Button(frame, tostring(sec), 52, 24)
         b:SetPoint("LEFT", prev, "RIGHT", prev == pl and 10 or 6, 0)
         b:SetScript("OnClick", function() pull(sec) end)
         b:SetScript("OnEnter", function(self)
