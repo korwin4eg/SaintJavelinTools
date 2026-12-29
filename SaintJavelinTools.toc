@@ -29,4 +29,5 @@ RecipesData.lua
 Recipes.lua
 Settings.lua
 Dashboard.lua
+RaidCheck.lua
 MinimapButton.lua

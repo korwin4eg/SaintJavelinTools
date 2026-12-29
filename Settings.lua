@@ -16,6 +16,10 @@ local OPTIONS = {
     { label = "Кнопка біля мінікарти",
       get = function() return not ns.db.minimap.hide end,
       set = function(v) ns.db.minimap.hide = not v if ns.UpdateMinimapButton then ns.UpdateMinimapButton() end end },
+    { label = "Кнопка \"Рейд-чек\" вгорі екрана, коли я рейд-лідер",
+      hint = "Також Ctrl+клік по кнопці біля мінікарти або /sjt raid.",
+      get = function() return ns.db.raidButton ~= false end,
+      set = function(v) ns.db.raidButton = v if ns.RaidCheck then ns.RaidCheck.UpdateButton() end end },
 }
 
 local function build(p)

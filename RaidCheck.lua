@@ -1,0 +1,443 @@
+local _, ns = ...
+
+-- Raid check: who in the raid has a flask, which elixirs, which food buff, and how long they
+-- have left. A separate window; for the raid leader a button at the top of the screen, and
+-- Ctrl+click on the minimap button.
+--
+-- Buffs are read from each raid member's auras. When the game hides another player's auras
+-- (it can, in some places), members with the addon report their own:
+--   BQ                      "raid members: tell me your buffs"
+--   BF^name^list            list: kind:spellID:secondsLeft separated by ","  (kind f, e or w)
+
+local RC = {}
+ns.RaidCheck = RC
+
+local UI = ns.UI
+local C = UI.C
+
+-- flasks and elixirs by the spell their buff has (game data: English names in comments).
+-- Alchemy recipes in the guild catalog add more: an item's use spell is its buff.
+local KNOWN = {
+    [17626] = "f", -- Flask of the Titans
+    [17627] = "f", -- Flask of Distilled Wisdom
+    [17628] = "f", -- Flask of Supreme Power
+    [17629] = "f", -- Flask of Chromatic Resistance
+    [17624] = "f", -- Flask of Petrification
+    [17538] = "e", -- Elixir of the Mongoose
+    [11405] = "e", -- Elixir of the Giants
+    [11334] = "e", -- Elixir of Greater Agility
+    [11396] = "e", -- Elixir of Greater Intellect
+    [3593]  = "e", -- Elixir of Fortitude
+    [11348] = "e", -- Elixir of Superior Defense
+    [17539] = "e", -- Greater Arcane Elixir
+    [11474] = "e", -- Elixir of Shadow Power
+    [26276] = "e", -- Elixir of Greater Firepower
+    [21920] = "e", -- Elixir of Frost Power
+    [7844]  = "e", -- Elixir of Firepower
+    [11390] = "e", -- Arcane Elixir
+    [24363] = "e", -- Mageblood Potion
+    [17535] = "e", -- Elixir of the Sages
+    [11371] = "e", -- Gift of Arthas
+    [24361] = "e", -- Major Troll's Blood Potion
+}
+-- a "Well Fed" buff: its name in this client's language comes from a spell that has it
+local WELL_FED_SPELL = 19705
+
+local frame, rows, button
+local reports = {}            -- [name] = { at = GetTime(), list = { {kind, spell, left} } }
+local wellFedName, catalogKinds, catalogBuilt
+
+local function spellName(id)
+    local get = (C_Spell and C_Spell.GetSpellName) or GetSpellInfo
+    local ok, n = pcall(get, id)
+    return ok and type(n) == "string" and n or nil
+end
+
+local function spellIcon(id)
+    if C_Spell and C_Spell.GetSpellTexture then
+        local ok, t = pcall(C_Spell.GetSpellTexture, id)
+        if ok and t then return t end
+    end
+    if GetSpellTexture then return GetSpellTexture(id) end
+end
+
+-- flask/elixir kinds from the guild's Alchemy recipes: their items' use spells
+local function buildCatalogKinds()
+    catalogKinds = {}
+    local R = ns.RecipesData
+    local s = R and R.Store()
+    if not s then return end
+    local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+    for key, c in pairs(s.catalog or {}) do
+        if c.prof == 171 and c.item and c.item > 0 and getSpell then
+            local en = R.EnglishRecipeName(key) or ""
+            local kind = en:find("Flask", 1, true) and "f" or (en:find("Elixir", 1, true) and "e") or nil
+            if kind then
+                local ok, _, id = pcall(getSpell, c.item)
+                if ok and id then catalogKinds[id] = kind end
+            end
+        end
+    end
+    catalogBuilt = true
+end
+
+local function kindOf(spellID, name)
+    if KNOWN[spellID] then return KNOWN[spellID] end
+    if not catalogBuilt then buildCatalogKinds() end
+    if catalogKinds[spellID] then return catalogKinds[spellID] end
+    wellFedName = wellFedName or spellName(WELL_FED_SPELL)
+    if wellFedName and name == wellFedName then return "w" end
+    return nil
+end
+
+-- the buffs of one unit: { f = {spell, left, icon, name}, e = { ... }, w = {...} }, or nil when hidden
+local function scanUnit(unit)
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    local out = { e = {} }
+    local now = GetTime()
+    for i = 1, 40 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+        if not ok or not a then break end
+        local id, name = a.spellId, a.name
+        if ns.Secret(id) or ns.Secret(name) then return nil end      -- hidden: ask the player instead
+        local kind = kindOf(id, name)
+        if kind then
+            local exp = a.expirationTime
+            local left = (type(exp) == "number" and not ns.Secret(exp) and exp > 0) and math.max(0, exp - now) or nil
+            local b = { spell = id, left = left, icon = a.icon, name = name }
+            if kind == "e" then table.insert(out.e, b) else out[kind] = b end
+        end
+    end
+    return out
+end
+
+-- a report from a player's own addon, as the same table
+local function fromReport(name)
+    local r = reports[ns.Canon(name)]
+    if not r or GetTime() - r.at > 120 then return nil end
+    local out = { e = {}, reported = true }
+    local passed = GetTime() - r.at
+    for _, b in ipairs(r.list) do
+        local x = { spell = b[2], left = b[3] and math.max(0, b[3] - passed) or nil, icon = spellIcon(b[2]), name = spellName(b[2]) }
+        if b[1] == "e" then table.insert(out.e, x) else out[b[1]] = x end
+    end
+    return out
+end
+
+-- ---------------------------------------------------------------------------
+-- reports between addons
+-- ---------------------------------------------------------------------------
+
+local function myList()
+    local s = scanUnit("player")
+    if not s then return "" end
+    local parts = {}
+    local function add(kind, b)
+        parts[#parts + 1] = ("%s:%d:%d"):format(kind, b.spell, math.floor(b.left or 0))
+    end
+    if s.f then add("f", s.f) end
+    for _, b in ipairs(s.e) do add("e", b) end
+    if s.w then add("w", s.w) end
+    return table.concat(parts, ",")
+end
+
+ns.Comm.On("BQ", function(sender)
+    -- only to someone in my raid
+    if not IsInRaid() or not UnitInRaid(ns.Short(sender) or "") and not UnitInRaid(sender) then return end
+    C_Timer.After(math.random() * 2, function()
+        ns.Comm.Send(("BF^%s^%s"):format(ns.Canon(ns.Me()) or "", myList()), "BF")
+    end)
+end)
+
+ns.Comm.On("BF", function(sender, p)
+    if not ns.SameChar(sender, p[2]) then return end
+    local list = {}
+    for part in (p[3] or ""):gmatch("[^,]+") do
+        local kind, id, left = part:match("^([few]):(%d+):(%d+)$")
+        if kind then list[#list + 1] = { kind, tonumber(id), tonumber(left) } end
+    end
+    reports[ns.Canon(sender)] = { at = GetTime(), list = list }
+    if frame and frame:IsShown() then RC.Refresh() end
+end)
+
+-- ---------------------------------------------------------------------------
+-- the window
+-- ---------------------------------------------------------------------------
+
+local ROW_H = 26
+local function fmtLeft(sec)
+    if not sec then return "" end
+    if sec >= 3600 then return ("%dг"):format(math.floor(sec / 3600)) end
+    if sec >= 60 then return ("%dхв"):format(math.floor(sec / 60)) end
+    return ("%dс"):format(math.floor(sec))
+end
+local function leftColor(sec)
+    if not sec then return 1, 1, 1 end
+    if sec < 300 then return 1, 0.35, 0.35 end
+    if sec < 900 then return 1, 0.82, 0 end
+    return 0.4, 1, 0.4
+end
+
+local function buffIcon(parent)
+    local b = CreateFrame("Frame", nil, parent)
+    b:SetSize(44, ROW_H - 4)
+    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex:SetSize(20, 20)
+    b.tex:SetPoint("LEFT")
+    b.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    b.time = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.time:SetPoint("LEFT", b.tex, "RIGHT", 3, 0)
+    b:EnableMouse(true)
+    b:SetScript("OnEnter", function(self)
+        if not self.spell then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        pcall(GameTooltip.SetSpellByID, GameTooltip, self.spell)
+        if self.left then GameTooltip:AddLine(("Лишилось: %s"):format(fmtLeft(self.left)), 1, 1, 1) end
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    return b
+end
+
+local function setBuff(w, b)
+    if not b then w:Hide() return end
+    w.spell, w.left = b.spell, b.left
+    w.tex:SetTexture(b.icon or spellIcon(b.spell) or 134400)
+    w.time:SetText(fmtLeft(b.left))
+    w.time:SetTextColor(leftColor(b.left))
+    w:Show()
+end
+
+local function missing(fs, text)
+    fs:SetText(text)
+    fs:Show()
+end
+
+local COLS = { name = 12, flask = 180, elixirs = 290, food = 480 }
+
+local function makeRow(parent, i)
+    local r = CreateFrame("Frame", nil, parent)
+    r:SetHeight(ROW_H)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
+    r:SetPoint("RIGHT")
+    if i % 2 == 0 then
+        local bg = UI.Tex(r, "BACKGROUND", C.row or C.panel)
+        bg:SetAllPoints()
+        bg:SetAlpha(0.5)
+    end
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    r.name:SetPoint("LEFT", COLS.name, 0)
+    r.name:SetWidth(COLS.flask - COLS.name - 8)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.flask = buffIcon(r)
+    r.flask:SetPoint("LEFT", COLS.flask, 0)
+    r.noFlask = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
+    r.noFlask:SetPoint("LEFT", COLS.flask, 0)
+    r.elix = {}
+    for k = 1, 4 do
+        r.elix[k] = buffIcon(r)
+        r.elix[k]:SetPoint("LEFT", COLS.elixirs + (k - 1) * 46, 0)
+    end
+    r.noElix = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
+    r.noElix:SetPoint("LEFT", COLS.elixirs, 0)
+    r.food = buffIcon(r)
+    r.food:SetPoint("LEFT", COLS.food, 0)
+    r.noFood = r:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
+    r.noFood:SetPoint("LEFT", COLS.food, 0)
+    r.note = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.note:SetPoint("RIGHT", -8, 0)
+    return r
+end
+
+-- raid members: { name, classFile, unit, online }
+local function members()
+    local out = {}
+    if IsInRaid() then
+        for i = 1, (GetNumGroupMembers() or 0) do
+            local name, _, subgroup, _, _, classFile, _, online = GetRaidRosterInfo(i)
+            if type(name) == "string" and not ns.Secret(name) then
+                out[#out + 1] = { name = name, classFile = ns.Plain(classFile), unit = "raid" .. i, online = online, group = subgroup or 9 }
+            end
+        end
+    elseif IsInGroup() then
+        out[1] = { name = ns.Me(), classFile = select(2, UnitClass("player")), unit = "player", online = true, group = 1 }
+        for i = 1, (GetNumSubgroupMembers() or 0) do
+            local u = "party" .. i
+            local name = GetUnitName(u, true)
+            if type(name) == "string" and not ns.Secret(name) then
+                out[#out + 1] = { name = name, classFile = ns.Plain(select(2, UnitClass(u))), unit = u, online = UnitIsConnected(u), group = 1 }
+            end
+        end
+    else
+        out[1] = { name = ns.Me(), classFile = select(2, UnitClass("player")), unit = "player", online = true, group = 1 }
+    end
+    table.sort(out, function(a, b)
+        if a.group ~= b.group then return a.group < b.group end
+        return a.name < b.name
+    end)
+    return out
+end
+
+local lastScan = {}
+
+function RC.Refresh()
+    if not frame or not frame:IsShown() then return end
+    local list = members()
+    local nFlask, nFood, total = 0, 0, 0
+    lastScan = {}
+    for i, m in ipairs(list) do
+        local r = rows[i] or makeRow(frame.child, i)
+        rows[i] = r
+        local s = m.online and (scanUnit(m.unit) or fromReport(m.name)) or nil
+        lastScan[#lastScan + 1] = { name = m.name, s = s, online = m.online }
+        r.name:SetText(ns.ColorName(ns.Short(m.name), m.classFile))
+        r.flask:Hide() r.noFlask:Hide() r.food:Hide() r.noFood:Hide() r.noElix:Hide()
+        for _, e in ipairs(r.elix) do e:Hide() end
+        if not m.online then
+            r.note:SetText("не в мережі")
+        elseif not s then
+            r.note:SetText("гра приховує бафи, аддона немає")
+        else
+            total = total + 1
+            r.note:SetText(s.reported and "|cff4da6ffз аддона|r" or "")
+            if s.f then setBuff(r.flask, s.f) nFlask = nFlask + 1 else missing(r.noFlask, "немає") end
+            if #s.e > 0 then
+                for k = 1, math.min(4, #s.e) do setBuff(r.elix[k], s.e[k]) end
+            elseif not s.f then
+                missing(r.noElix, "немає")
+            end
+            if s.w then setBuff(r.food, s.w) nFood = nFood + 1 else missing(r.noFood, "немає") end
+        end
+        r:Show()
+    end
+    for i = #list + 1, #rows do rows[i]:Hide() end
+    frame.child:SetHeight(math.max(1, #list * ROW_H))
+    frame.summary:SetText(("Перевірено: %d   Фласки: |cff40ff40%d|r   Їжа: |cff40ff40%d|r"):format(total, nFlask, nFood))
+end
+
+local function announce()
+    local noFlask, noFood = {}, {}
+    for _, x in ipairs(lastScan) do
+        if x.online and x.s then
+            if not x.s.f and #x.s.e == 0 then noFlask[#noFlask + 1] = ns.Short(x.name) end
+            if not x.s.w then noFood[#noFood + 1] = ns.Short(x.name) end
+        end
+    end
+    local channel = IsInRaid() and "RAID" or (IsInGroup() and "PARTY") or nil
+    if not channel then ns.Print("ти не в групі") return end
+    local function say(text)
+        local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+        pcall(send, text, channel)
+    end
+    if #noFlask == 0 and #noFood == 0 then
+        say("[SJT] Усі з фласками й їжею. Удачі!")
+        return
+    end
+    if #noFlask > 0 then say("[SJT] Без фласки чи еліксирів: " .. table.concat(noFlask, ", ")) end
+    if #noFood > 0 then say("[SJT] Без бафу їжі: " .. table.concat(noFood, ", ")) end
+end
+
+local function build()
+    frame = UI.Window("SaintJavelinToolsRaidCheck", UIParent, 640, 520, { title = "Рейд-чек: фласки, еліксири, їжа" })
+    frame:SetPoint("CENTER", 0, 40)
+    frame:SetFrameStrata("HIGH")
+    tinsert(UISpecialFrames, "SaintJavelinToolsRaidCheck")
+    local head = CreateFrame("Frame", nil, frame)
+    head:SetPoint("TOPLEFT", 12, -34)
+    head:SetPoint("TOPRIGHT", -12, -34)
+    head:SetHeight(20)
+    local function col(x, text)
+        local fs = head:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        fs:SetPoint("LEFT", x, 0)
+        fs:SetText(text)
+    end
+    col(COLS.name, "Гравець") col(COLS.flask, "Фласка") col(COLS.elixirs, "Еліксири") col(COLS.food, "Їжа")
+    local scroll = CreateFrame("ScrollFrame", nil, frame)
+    scroll:SetPoint("TOPLEFT", 12, -56)
+    scroll:SetPoint("BOTTOMRIGHT", -12, 44)
+    local child = CreateFrame("Frame", nil, scroll)
+    child:SetSize(616, 10)
+    scroll:SetScrollChild(child)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, d)
+        local max = math.max(0, child:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - d * ROW_H * 3)))
+    end)
+    frame.child = child
+    rows = {}
+    frame.summary = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    frame.summary:SetPoint("BOTTOMLEFT", 14, 16)
+    local ann = UI.Button(frame, "Повідомити в рейд", 150, 24)
+    ann:SetPoint("BOTTOMRIGHT", -12, 10)
+    ann:SetScript("OnClick", announce)
+    local ask = UI.Button(frame, "Оновити", 100, 24, "primary")
+    ask:SetPoint("RIGHT", ann, "LEFT", -8, 0)
+    ask:SetScript("OnClick", function()
+        ns.Comm.Send("BQ", "BQ")
+        RC.Refresh()
+    end)
+    -- live while open
+    local acc = 0
+    frame:SetScript("OnUpdate", function(_, dt)
+        acc = acc + dt
+        if acc > 1 then acc = 0 RC.Refresh() end
+    end)
+    frame:Hide()
+end
+
+function RC.Toggle()
+    if not frame then build() end
+    if frame:IsShown() then frame:Hide() return end
+    catalogBuilt = false                    -- new Alchemy recipes may have come in
+    frame:Show()
+    if IsInRaid() or IsInGroup() then ns.Comm.Send("BQ", "BQ") end
+    RC.Refresh()
+end
+
+-- ---------------------------------------------------------------------------
+-- the raid leader's button at the top of the screen
+-- ---------------------------------------------------------------------------
+
+local function updateButton()
+    local show = IsInRaid() and UnitIsGroupLeader("player") and ns.IsMember() and ns.db.raidButton ~= false
+    if not show then
+        if button then button:Hide() end
+        return
+    end
+    if not button then
+        button = UI.Button(UIParent, "Рейд-чек", 110, 24, "primary")
+        button:SetFrameStrata("MEDIUM")
+        button:SetMovable(true)
+        button:SetClampedToScreen(true)
+        button:RegisterForDrag("LeftButton")
+        local pos = ns.db.raidButtonPos
+        if pos then
+            button:SetPoint("CENTER", UIParent, "BOTTOMLEFT", pos.x, pos.y)
+        else
+            button:SetPoint("TOP", UIParent, "TOP", 0, -8)
+        end
+        button:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
+        button:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            local x, y = self:GetCenter()
+            if x then ns.db.raidButtonPos = { x = x, y = y } end
+        end)
+        button:SetScript("OnClick", RC.Toggle)
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine("Рейд-чек", 1, 0.82, 0)
+            GameTooltip:AddLine("Фласки, еліксири та їжа в рейді", 1, 1, 1)
+            GameTooltip:AddLine("Shift+перетягування — перемістити", 0.6, 0.6, 0.6)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", GameTooltip_Hide)
+    end
+    button:Show()
+end
+
+for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+    ns.On(e, function() C_Timer.After(0.5, updateButton) end)
+end
+ns.Listen("MEMBERSHIP_CHANGED", updateButton)
+RC.UpdateButton = updateButton

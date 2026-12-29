@@ -52,7 +52,8 @@ ns.OnLoad(function()
     border:SetPoint("TOPLEFT")
 
     button:SetScript("OnClick", function(_, mouse)
-        if mouse == "RightButton" then ns.Show(3) else ns.Toggle() end
+        if IsControlKeyDown() and ns.RaidCheck then ns.RaidCheck.Toggle()
+        elseif mouse == "RightButton" then ns.Show(3) else ns.Toggle() end
     end)
     button:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", onDragUpdate) end)
     button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
@@ -61,6 +62,7 @@ ns.OnLoad(function()
         GameTooltip:AddLine(ns.TITLE)
         GameTooltip:AddLine("ЛКМ — вікно гільдії", 1, 1, 1)
         GameTooltip:AddLine("ПКМ — гільд-чат", 1, 1, 1)
+        GameTooltip:AddLine("Ctrl+клік — рейд-чек (фласки, еліксири, їжа)", 1, 1, 1)
         GameTooltip:AddLine("Перетягни, щоб пересунути", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)

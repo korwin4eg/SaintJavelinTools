@@ -420,6 +420,8 @@ SlashCmdList.SAINTJAVELINTOOLS = function(msg)
     msg = (msg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
     if msg == "" then
         ns.Toggle()
+    elseif msg == "raid" or msg == "рейд" then
+        if ns.RaidCheck then ns.RaidCheck.Toggle() end
     elseif msg == "home" or msg == "головна" then
         ns.Show(1)
     elseif msg == "roster" or msg == "склад" then
@@ -450,7 +452,7 @@ SlashCmdList.SAINTJAVELINTOOLS = function(msg)
         end
         ns.Print("позицію, розмір і масштаб вікна скинуто")
     else
-        ns.Print("/sjt — вікно гільдії; /sjt home — головна; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt status — стан зв'язку з гільдією; /sjt reset — скинути позицію, розмір і масштаб")
+        ns.Print("/sjt — вікно гільдії; /sjt home — головна; /sjt raid — рейд-чек; /sjt chat — гільд-чат; /sjt events — події; /sjt recipes — рецепти; /sjt refresh — оновити дані; /sjt minimap — кнопка біля мінікарти; /sjt status — стан зв'язку з гільдією; /sjt reset — скинути позицію, розмір і масштаб")
     end
 end
 
