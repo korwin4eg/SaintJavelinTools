@@ -455,8 +455,8 @@ local function startRoll(it)
     active, selected = it, it
     it.rolls = {}
     rollScroll = 0
-    say(("[SJT] Рол на %s — MS: /roll, OS: /roll 99"):format(it.link))
     broadcast(("LA^%s^%d"):format(source, indexOf(it)))
+    say(("[SJT] Рол на %s — MS: /roll, OS: /roll 99"):format(it.link))
     LR.Refresh()
 end
 
@@ -754,9 +754,12 @@ if ns.Comm then
         if not fromRunner(sender, p[2]) or p[2] ~= source then return end
         local it = items[tonumber(p[3] or "")]
         if not it then return end
-        active, selected = it, it
-        it.rolls = {}
-        rollScroll = 0
+        -- already started by the leader's chat message: keep the rolls that came since
+        if active ~= it then
+            active, selected = it, it
+            it.rolls = {}
+            rollScroll = 0
+        end
         if not (ns.db and ns.db.lootRoll == false) then LR.Show() end
         LR.Refresh()
     end)
@@ -778,6 +781,29 @@ if ns.Comm then
         if active == it then active = nil end
         LR.Refresh()
     end)
+end
+
+-- the leader's "[SJT] Рол на [item]" in chat starts the roll here too, in step with the /roll
+-- messages that follow it (the addon message may come a moment later)
+local function onGroupChat(_, msg, sender)
+    if not ns.Plain(msg) or not ns.Plain(sender) or iRunLoot() then return end
+    local id = msg:match("^%[SJT%] Рол на .-|Hitem:(%d+)")
+    if not id or not runs(sender) then return end
+    for _, it in ipairs(items) do
+        if not it.given and not it.gone and it.key:match("^(%d+):") == id then
+            if active ~= it then
+                active, selected = it, it
+                it.rolls = {}
+                rollScroll = 0
+                if not (ns.db and ns.db.lootRoll == false) then LR.Show() end
+                LR.Refresh()
+            end
+            return
+        end
+    end
+end
+for _, e in ipairs({ "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER" }) do
+    ns.On(e, onGroupChat)
 end
 
 ns.On("GET_ITEM_INFO_RECEIVED", function() LR.Refresh() end)

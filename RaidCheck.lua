@@ -213,7 +213,9 @@ end
 -- my main-hand temporary enchant: { enchant, left, name } or nil
 local function myWeapon()
     if not GetWeaponEnchantInfo then return nil end
-    local has, expMs, _, enchantID = GetWeaponEnchantInfo()
+    local ok, has, expMs, _, enchantID = pcall(GetWeaponEnchantInfo)
+    -- hidden values (some fights) can be neither tested nor read
+    if not ok or ns.Secret(has) or ns.Secret(expMs) or ns.Secret(enchantID) then return nil end
     if not has then return nil end
     local name
     -- the enchant's name from the weapon's tooltip: "Brilliant Mana Oil (29 min)"
@@ -570,7 +572,7 @@ function RC.Refresh()
                 if rp then oil, known = rp.oil, true end
             end
             if oil then
-                setBuff(r.oil, { label = oil.name or "Оливка / камінь на зброї", left = oil.left, icon = RC.OilIcon(oil.name) })
+                setBuff(r.oil, { label = oil.name or "Олія / камінь на зброї", left = oil.left, icon = RC.OilIcon(oil.name) })
             else
                 r.noOil:SetText(known and "—" or "?")
                 r.noOil:SetTextColor(0.6, 0.6, 0.6)
@@ -659,7 +661,7 @@ local function build()
         f:EnableMouse(true)
         f:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine("Оливка чи камінь на зброї", 1, 0.82, 0)
+            GameTooltip:AddLine("Олія чи камінь на зброї", 1, 0.82, 0)
             GameTooltip:AddLine("Видно лише в тих, у кого стоїть аддон. \"?\" — невідомо.", 1, 1, 1, true)
             GameTooltip:Show()
         end)
