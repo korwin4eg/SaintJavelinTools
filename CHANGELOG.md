@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Raid check: a window listing everyone in the raid with their flask, elixirs and food buff and how long each has left (red under 5 minutes), with counts and a button to post who is missing a flask or food to the raid chat. The raid leader gets a "Рейд-чек" button at the top of the screen (Shift+drag to move, can be turned off in Settings); anyone can open it with Ctrl+click on the minimap button or /sjt raid. Flasks and elixirs are recognised by their buff, including every Alchemy recipe in the guild catalog; when the game hides another player's buffs, players with the addon report their own.
+- Raid check also shows the class buffs that run out: Power Word / Prayer of Fortitude, Divine Spirit, Shadow Protection, Mark / Gift of the Wild, Arcane Intellect / Brilliance and paladin blessings (normal and greater), each with its time left; a missing buff is red when someone in the raid can cast it, grey when nobody can.
 - Recipes: the "Зілля" and "Фласки" tabs are one "Alchemy" tab now, with groups for Flasks, Elixirs (they were not shown before), Potions, Transmutes and Oils; the freed place holds a new "First Aid" tab.
 - Recipes: nothing is decided by a name in the client's language any more, and the search finds Cyrillic names whatever the letter case.
 
