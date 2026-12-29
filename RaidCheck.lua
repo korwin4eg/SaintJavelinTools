@@ -214,10 +214,14 @@ end)
 -- ---------------------------------------------------------------------------
 
 local ROW_H = 26
+-- hours as h:mm (1:59), then whole minutes rounded up as the game shows them, then seconds
 local function fmtLeft(sec)
     if not sec then return "" end
-    if sec >= 3600 then return ("%dг"):format(math.floor(sec / 3600)) end
-    if sec >= 60 then return ("%dхв"):format(math.floor(sec / 60)) end
+    if sec >= 3600 then
+        local m = math.floor(sec / 60)
+        return ("%d:%02d"):format(math.floor(m / 60), m % 60)
+    end
+    if sec >= 60 then return ("%dхв"):format(math.ceil(sec / 60)) end
     return ("%dс"):format(math.floor(sec))
 end
 local function leftColor(sec)
@@ -438,16 +442,36 @@ local function build()
     head:SetPoint("TOPLEFT", 12, -34)
     head:SetPoint("TOPRIGHT", -12, -34)
     head:SetHeight(20)
-    local function col(x, text)
-        local fs = head:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        fs:SetPoint("LEFT", x, 0)
-        fs:SetText(text)
+    head:SetHeight(26)
+    local name = head:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    name:SetPoint("LEFT", COLS.name, 0)
+    name:SetText("Гравець")
+    -- the other columns: the icon of the buff they show, its name on hover
+    local function col(x, spell, label)
+        local f = CreateFrame("Frame", nil, head)
+        f:SetSize(22, 22)
+        f:SetPoint("LEFT", x, 0)
+        local t = f:CreateTexture(nil, "ARTWORK")
+        t:SetAllPoints()
+        t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        t:SetTexture(spellIcon(spell) or 134400)
+        f:EnableMouse(true)
+        f:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(label, 1, 0.82, 0)
+            GameTooltip:Show()
+        end)
+        f:SetScript("OnLeave", GameTooltip_Hide)
     end
-    col(COLS.name, "Гравець") col(COLS.flask, "Фласка") col(COLS.elixirs, "Еліксири") col(COLS.food, "Їжа")
-    for k, b in ipairs(RAID_BUFFS) do col(COLS.buffs + (k - 1) * 52, b.label) end
-    col(COLS.bless, "Благословення")
+    col(COLS.flask, 17626, "Фласка")
+    col(COLS.elixirs, 17538, "Еліксири")
+    col(COLS.food, WELL_FED_SPELL, "Їжа (Well Fed)")
+    for k, b in ipairs(RAID_BUFFS) do
+        col(COLS.buffs + (k - 1) * 52, b.spells[#b.spells], spellName(b.spells[#b.spells]) or b.label)
+    end
+    col(COLS.bless, 25898, "Благословення паладина")
     local scroll = CreateFrame("ScrollFrame", nil, frame)
-    scroll:SetPoint("TOPLEFT", 12, -56)
+    scroll:SetPoint("TOPLEFT", 12, -62)
     scroll:SetPoint("BOTTOMRIGHT", -12, 44)
     local child = CreateFrame("Frame", nil, scroll)
     child:SetSize(896, 10)
