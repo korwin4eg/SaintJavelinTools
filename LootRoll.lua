@@ -142,7 +142,7 @@ local function sortedRolls(it)
 end
 
 local function onRoll(msg)
-    if not active or not ns.Plain(msg) then return end
+    if not active or active.given or active.gone or not ns.Plain(msg) then return end
     local name, value, lo, hi = msg:match(rollPattern())
     if not name then return end
     value, lo, hi = tonumber(value), tonumber(lo), tonumber(hi)
@@ -289,6 +289,8 @@ local function give(it, name)
     -- no master loot here: tell the raid who won
     say(("[SJT] %s виграє %s"):format(ns.Short(name), it.link))
     it.given = ns.Canon(name)
+    it.moveOn = true
+    if active == it then active = nil end
     broadcast(("LG^%s^%d^%s"):format(source, indexOf(it), it.given))
     LR.Refresh()
 end
@@ -308,8 +310,20 @@ local function statusOf(it)
     return "|cff888888ще не ролили|r"
 end
 
+local function myRollFor(it)
+    for _, r in ipairs(it.rolls) do if ns.SameChar(r.name, ns.Me()) then return r end end
+end
+
 function LR.Refresh()
     if not frame or not frame:IsShown() then return end
+    -- an item just given or taken: on to the next one not yet rolled for (once; a click on it
+    -- later shows it again)
+    if selected and selected.moveOn then
+        selected.moveOn = nil
+        for _, x in ipairs(items) do
+            if not x.given and not x.gone and #x.rolls == 0 then selected = x break end
+        end
+    end
     -- the items
     local maxScroll = math.max(0, #items - ITEM_ROWS)
     itemScroll = math.min(itemScroll, maxScroll)
@@ -323,9 +337,17 @@ function LR.Refresh()
             row.name:SetText(it.link)
             row.status:SetText(statusOf(it))
             row.sel:SetShown(it == selected)
-            row.roll:SetShown(runner)
-            row.roll:SetEnabled(not it.given and not it.gone)
-            row.roll:SetText(it == active and "Ще раз" or "Roll")
+            local live = not it.given and not it.gone
+            if runner then
+                row.roll:SetShown(true)
+                row.roll:SetEnabled(live)
+                row.roll:SetText(it == active and "Ще раз" or "Roll")
+            else
+                local mine = myRollFor(it)
+                row.roll:SetShown(it == active and live)
+                row.roll:SetEnabled(not mine)
+                row.roll:SetText(mine and tostring(mine.value) or "/roll")
+            end
             row:Show()
         else
             row:Hide()
@@ -363,13 +385,16 @@ function LR.Refresh()
     for _, r in ipairs(list) do if r.value == top then ties = ties + 1 end end
     frame.tie:SetShown(runner and ties > 1 and not (it and (it.given or it.gone)))
     -- everyone: roll for the item now being rolled for
-    local mine = false
-    if it and it == active then
-        for _, r in ipairs(it.rolls) do if ns.SameChar(r.name, ns.Me()) then mine = true end end
-    end
+    local mine = it and it == active and myRollFor(it) and true or false
     frame.myRoll:SetShown(it ~= nil and it == active and not it.given and not it.gone)
     frame.myRoll:SetEnabled(not mine)
     frame.myRoll:SetText(mine and "Ти вже ролив" or "/roll")
+end
+
+local function rollMe()
+    if active and not active.given and not active.gone and not myRollFor(active) and RandomRoll then
+        RandomRoll(1, 100)
+    end
 end
 
 local function startRoll(it)
@@ -427,7 +452,21 @@ local function build()
         row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         row.roll = UI.Button(row, "Roll", 64, 24, "primary")
         row.roll:SetPoint("RIGHT", -6, 0)
-        row.roll:SetScript("OnClick", function() if row.item then startRoll(row.item) end end)
+        row.roll:SetScript("OnClick", function()
+            if not row.item then return end
+            if iRunLoot() then startRoll(row.item) else rollMe() end
+        end)
+        row.roll:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if iRunLoot() then
+                GameTooltip:AddLine("Почати рол на цей предмет", 1, 1, 1)
+                GameTooltip:AddLine("Посилання на предмет піде в рейд-чат; роли рахуються заново", 0.7, 0.7, 0.7, true)
+            else
+                GameTooltip:AddLine("Ролити на цей предмет (/roll 1-100)", 1, 1, 1)
+            end
+            GameTooltip:Show()
+        end)
+        row.roll:SetScript("OnLeave", GameTooltip_Hide)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -2)
         row.name:SetPoint("RIGHT", row.roll, "LEFT", -6, 0)
@@ -519,9 +558,7 @@ local function build()
     end
     frame.myRoll = UI.Button(right, "/roll", 110, 22, "primary")
     frame.myRoll:SetPoint("TOPRIGHT", -8, -4)
-    frame.myRoll:SetScript("OnClick", function()
-        if RandomRoll then RandomRoll(1, 100) end
-    end)
+    frame.myRoll:SetScript("OnClick", rollMe)
     frame.rollTitle:SetPoint("RIGHT", frame.myRoll, "LEFT", -8, 0)
     frame.tie = right:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     frame.tie:SetPoint("BOTTOMLEFT", 8, 8)
@@ -561,6 +598,7 @@ ns.On("LOOT_SLOT_CLEARED", function(_, slot)
     for _, it in ipairs(items) do
         if it.slot == slot then
             it.slot = nil
+            it.moveOn = true
             if it.pendingTo then it.given, it.pendingTo = it.pendingTo, nil
             elseif not it.given then
                 it.gone = true
@@ -626,6 +664,7 @@ if ns.Comm then
         local it = items[tonumber(p[3] or "")]
         if not it or not ns.Plain(p[4]) then return end
         it.given = ns.Canon(p[4])
+        it.moveOn = true
         if active == it then active = nil end
         LR.Refresh()
     end)
@@ -634,6 +673,7 @@ if ns.Comm then
         local it = items[tonumber(p[3] or "")]
         if not it then return end
         it.gone = true
+        it.moveOn = true
         if active == it then active = nil end
         LR.Refresh()
     end)
