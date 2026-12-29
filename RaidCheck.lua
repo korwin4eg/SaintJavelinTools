@@ -214,6 +214,7 @@ end)
 -- ---------------------------------------------------------------------------
 
 local ROW_H = 26
+local CELL_W, SLOT_STEP = 46, 48       -- a buff: icon + time; slots side by side
 -- hours as h:mm (1:59), then whole minutes rounded up as the game shows them, then seconds
 local function fmtLeft(sec)
     if not sec then return "" end
@@ -267,7 +268,6 @@ local function missing(fs, text)
 end
 
 local ELIXIR_SLOTS = 3
-local CELL_W, SLOT_STEP = 46, 48       -- a buff: icon + time; slots side by side
 -- columns: x = where it starts (its left line), w = its width; cells are centred in it
 local COLS = { ready = 4, name = 26 }
 local COLDEF = {
@@ -603,7 +603,7 @@ local function build()
     frame.summary:SetPoint("BOTTOMLEFT", 14, 16)
     -- ready check and the pull timer
     local rc = UI.Button(frame, "Ready Check", 120, 24, "primary")
-    rc:SetPoint("BOTTOMLEFT", 12, 44)
+    rc:SetPoint("BOTTOMLEFT", 12, 46)
     rc:SetScript("OnClick", startReadyCheck)
     local pl = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     pl:SetPoint("LEFT", rc, "RIGHT", 24, 0)
