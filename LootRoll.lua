@@ -558,7 +558,10 @@ local function build()
     end
     frame.empty = left:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     frame.empty:SetPoint("CENTER")
-    frame.empty:SetText("Тут з'являться Epic-предмети, коли лідер або Master Looter відкриє лут з боса")
+    frame.empty:SetWidth(320)              -- wraps inside the list, never past the window
+    frame.empty:SetJustifyH("CENTER")
+    frame.empty:SetWordWrap(true)
+    frame.empty:SetText("Тут з'являться Epic-предмети,\nколи лідер або Master Looter відкриє лут з боса")
 
     -- right: the rolls
     local right = CreateFrame("Frame", nil, frame)
