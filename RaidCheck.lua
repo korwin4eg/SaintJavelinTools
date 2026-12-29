@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Raid check: who in the raid has a flask, which elixirs, which food buff, the class buffs
--- (priest, druid, mage, paladin blessings), and how long each has left. A separate window; for the raid leader a button at the top of the screen, and
+-- (priest, druid, mage, the paladin blessings Might, Wisdom, Kings), and how long each has left. A separate window; for the raid leader a button at the top of the screen, and
 -- Ctrl+click on the minimap button.
 --
 -- Buffs are read from each raid member's auras. When the game hides another player's auras
@@ -51,17 +51,12 @@ local RAID_BUFFS = {
     { key = "shadow", label = "Тінь",    class = "PRIEST", spells = { 976, 27683 } },    -- Shadow Protection, Prayer of Shadow Protection
     { key = "motw",   label = "Друїд",   class = "DRUID",  spells = { 1126, 21849 } },   -- Mark of the Wild, Gift of the Wild
     { key = "int",    label = "Інт.",    class = "MAGE",   spells = { 1459, 23028 } },   -- Arcane Intellect, Arcane Brilliance
+    -- paladin blessings in Forever (Salvation and Sanctuary are gone, Light is not in its lists): one place each
+    { key = "might",  label = "Might",   class = "PALADIN", spells = { 19740, 25782 } }, -- Blessing of Might, Greater Blessing of Might
+    { key = "wisdom", label = "Wisdom",  class = "PALADIN", spells = { 19742, 25894 } }, -- Blessing of Wisdom, Greater Blessing of Wisdom
+    { key = "kings",  label = "Kings",   class = "PALADIN", spells = { 20217, 25898 } }, -- Blessing of Kings, Greater Blessing of Kings
 }
--- paladin blessings, normal and greater
-local BLESSINGS = {
-    19740, 25782,   -- Blessing of Might, Greater Blessing of Might
-    19742, 25894,   -- Blessing of Wisdom, Greater Blessing of Wisdom
-    20217, 25898,   -- Blessing of Kings, Greater Blessing of Kings
-    1038, 25895,    -- Blessing of Salvation, Greater Blessing of Salvation
-    19977, 25890,   -- Blessing of Light, Greater Blessing of Light
-    20911, 25899,   -- Blessing of Sanctuary, Greater Blessing of Sanctuary
-}
-local buffByName                -- [localized name] = raid buff key, or "bless"
+local buffByName                -- [localized name] = raid buff key
 
 local frame, rows, button
 local reports = {}            -- [name] = { at = GetTime(), list = { {kind, spell, left} } }
@@ -109,10 +104,6 @@ local function buildBuffNames()
             if n then buffByName[n] = b.key end
         end
     end
-    for _, id in ipairs(BLESSINGS) do
-        local n = spellName(id)
-        if n then buffByName[n] = "bless" end
-    end
 end
 
 local function kindOf(spellID, name)
@@ -130,7 +121,7 @@ end
 -- the buffs of one unit: { f = {spell, left, icon, name}, e = { ... }, w = {...} }, or nil when hidden
 local function scanUnit(unit)
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
-    local out = { e = {}, rb = {}, bless = {} }
+    local out = { e = {}, rb = {} }
     local now = GetTime()
     for i = 1, 40 do
         local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
@@ -143,7 +134,6 @@ local function scanUnit(unit)
             local left = (type(exp) == "number" and not ns.Secret(exp) and exp > 0) and math.max(0, exp - now) or nil
             local b = { spell = id, left = left, icon = a.icon, name = name }
             if kind == "e" then table.insert(out.e, b)
-            elseif kind == "bless" then table.insert(out.bless, b)
             elseif kind == "f" or kind == "w" then out[kind] = b
             else out.rb[kind] = b end
         end
@@ -155,7 +145,7 @@ end
 local function fromReport(name)
     local r = reports[ns.Canon(name)]
     if not r or GetTime() - r.at > 120 then return nil end
-    local out = { e = {}, rb = {}, bless = {}, reported = true }
+    local out = { e = {}, rb = {}, reported = true }
     local passed = GetTime() - r.at
     for _, b in ipairs(r.list) do
         local x = { spell = b[2], left = b[3] and math.max(0, b[3] - passed) or nil, icon = spellIcon(b[2]), name = spellName(b[2]) }
@@ -165,7 +155,7 @@ local function fromReport(name)
             -- a class buff: which one, by its name here
             if not buffByName then buildBuffNames() end
             local k = x.name and buffByName[x.name]
-            if k == "bless" then table.insert(out.bless, x) elseif k then out.rb[k] = x end
+            if k then out.rb[k] = x end
         end
     end
     return out
@@ -186,7 +176,6 @@ local function myList()
     for _, b in ipairs(s.e) do add("e", b) end
     if s.w then add("w", s.w) end
     for _, b in pairs(s.rb) do add("b", b) end
-    for _, b in ipairs(s.bless) do add("b", b) end
     return table.concat(parts, ",")
 end
 
@@ -279,8 +268,7 @@ local x0 = 438
 for k, b in ipairs(RAID_BUFFS) do
     COLDEF[b.key] = { x = x0 + (k - 1) * 62, w = 62 }
 end
-COLDEF.bless = { x = x0 + #RAID_BUFFS * 62, w = 4 * SLOT_STEP + 6 }
-local TABLE_W = COLDEF.bless.x + COLDEF.bless.w + 4
+local TABLE_W = x0 + #RAID_BUFFS * 62 + 4
 local function cellX(col, slots)
     local d = COLDEF[col]
     local used = (slots or 1) * SLOT_STEP - (SLOT_STEP - CELL_W)
@@ -333,20 +321,13 @@ local function makeRow(parent, i)
     r.food = buffIcon(r)
     r.food:SetPoint("LEFT", cellX("food"), 0)
     r.noFood = missingText(r, "food")
-    -- class buffs: one column each, then the paladin blessings
+    -- class buffs and blessings: one column each
     r.rb, r.noRb = {}, {}
     for _, b in ipairs(RAID_BUFFS) do
         r.rb[b.key] = buffIcon(r)
         r.rb[b.key]:SetPoint("LEFT", cellX(b.key), 0)
         r.noRb[b.key] = missingText(r, b.key)
     end
-    r.bless = {}
-    local bx = cellX("bless", 4)
-    for k = 1, 4 do
-        r.bless[k] = buffIcon(r)
-        r.bless[k]:SetPoint("LEFT", bx + (k - 1) * SLOT_STEP, 0)
-    end
-    r.noBless = missingText(r, "bless")
     r.note = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     r.note:SetPoint("LEFT", COLDEF.flask.x + 8, 0)
     return r
@@ -460,8 +441,6 @@ function RC.Refresh()
         r.flask:Hide() r.noFlask:Hide() r.food:Hide() r.noFood:Hide() r.noElix:Hide()
         for _, e in ipairs(r.elix) do e:Hide() end
         for _, b in ipairs(RAID_BUFFS) do r.rb[b.key]:Hide() r.noRb[b.key]:Hide() end
-        for _, b in ipairs(r.bless) do b:Hide() end
-        r.noBless:Hide()
         if not m.online then
             r.note:SetText("не в мережі")
         elseif not s then
@@ -480,13 +459,6 @@ function RC.Refresh()
                     if present[b.class] then fs:SetTextColor(1, 0.3, 0.3) else fs:SetTextColor(0.45, 0.45, 0.45) end
                     fs:Show()
                 end
-            end
-            if s.bless and #s.bless > 0 then
-                for k = 1, math.min(4, #s.bless) do setBuff(r.bless[k], s.bless[k]) end
-            else
-                r.noBless:SetText("—")
-                if present.PALADIN then r.noBless:SetTextColor(1, 0.3, 0.3) else r.noBless:SetTextColor(0.45, 0.45, 0.45) end
-                r.noBless:Show()
             end
             if #s.e > 0 then
                 for k = 1, math.min(ELIXIR_SLOTS, #s.e) do setBuff(r.elix[k], s.e[k]) end
@@ -567,7 +539,6 @@ local function build()
     for _, b in ipairs(RAID_BUFFS) do
         col(b.key, b.spells[#b.spells], spellName(b.spells[#b.spells]) or b.label)
     end
-    col("bless", 25898, "Благословення паладина")
     local scroll = CreateFrame("ScrollFrame", nil, frame)
     scroll:SetPoint("TOPLEFT", 12, -62)
     scroll:SetPoint("BOTTOMRIGHT", -12, 78)
@@ -587,7 +558,6 @@ local function build()
     hbg:SetColorTexture(0, 0, 0, 0.45)
     local edges = { COLDEF.flask.x, COLDEF.elixirs.x, COLDEF.food.x }
     for _, b in ipairs(RAID_BUFFS) do edges[#edges + 1] = COLDEF[b.key].x end
-    edges[#edges + 1] = COLDEF.bless.x
     -- over the rows, so the stripes don't hide the lines
     local grid = CreateFrame("Frame", nil, frame)
     grid:SetAllPoints()
