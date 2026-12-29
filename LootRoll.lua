@@ -1,9 +1,17 @@
 local _, ns = ...
 
--- Loot rolls: when the raid leader or the master looter opens a boss's loot, a window lists the
--- items. "Roll" links an item in raid chat and asks for /roll; the rolls are read from the
--- system messages ("Name rolls 57 (1-100)") and shown by the item, highest first. The highest
--- roller gets a button: give the item (master loot, loot window open) or announce the winner.
+-- Loot rolls: when the raid leader or the master looter opens a boss's loot, a window with its
+-- Epic and better items opens for them and for everyone in the group with the addon. The leader
+-- or master looter clicks "Roll": the item is linked in raid chat with a call to /roll. Every
+-- copy reads the rolls from the system messages ("Name rolls 57 (1-100)") and shows them by the
+-- item, highest first; the leader or master looter gets a button by the winner: give the item
+-- (master loot, loot window open) or announce the winner.
+--
+-- Between addons (from the leader or master looter only):
+--   LL^source^list      the items: itemID:suffix:state, separated by ","  (state g given, x gone)
+--   LA^source^index     the roll for this item starts
+--   LG^source^index^name  given to (or won by) name
+--   LX^source^index     taken from the loot by someone
 
 local LR = {}
 ns.LootRoll = LR
@@ -15,9 +23,10 @@ local ITEM_H = 44
 local ROLL_H = 20
 local ROLL_ROWS = 14
 local ITEM_ROWS = 8
+local MIN_QUALITY = 4   -- Epic
 
 local frame
-local items = {}        -- { link, icon, quality, slot, rolls = { {name, value} }, given, gone, pendingTo }
+local items = {}        -- { key, link, icon, slot, rolls = { {name, value} }, given, gone, pendingTo }
 local source            -- GUID of the corpse or chest this loot came from
 local active            -- the item now being rolled for
 local selected          -- the item the right side shows
@@ -79,6 +88,21 @@ local function iAmMasterLooter()
     return false
 end
 
+-- is this unit the master looter
+local function isMasterLooterUnit(unit)
+    local m, partyMaster, raidMaster = lootMethod()
+    if not isMasterLoot() or not unit then return false end
+    if IsInRaid() then return raidMaster and UnitIsUnit("raid" .. raidMaster, unit) or false end
+    if partyMaster == 0 then return UnitIsUnit(unit, "player") end
+    return partyMaster and UnitIsUnit("party" .. partyMaster, unit) or false
+end
+
+-- may this group member run the rolls: the leader or the master looter
+local function runs(name)
+    local u = unitOf(name)
+    return u and (UnitIsGroupLeader(u) or isMasterLooterUnit(u)) or false
+end
+
 -- may I run the rolls: raid leader, or the master looter
 local function iRunLoot()
     if not IsInGroup() then return false end
@@ -136,6 +160,51 @@ local function onRoll(msg)
 end
 
 -- ---------------------------------------------------------------------------
+-- items by id: "itemID:suffix", so other copies can rebuild the link
+-- ---------------------------------------------------------------------------
+
+local function keyOf(link)
+    local id, rest = link:match("item:(%d+)([%-%d:]*)")
+    if not id then return nil end
+    local f = { strsplit(":", rest or "") }
+    -- item:id:enchant:gem1:gem2:gem3:gem4:suffix -> the suffix is the 7th field after the id
+    local suffix = tonumber(f[7] or "") or 0
+    return id .. ":" .. suffix
+end
+
+local function resolve(it)
+    if it.link and it.link:find("|H", 1, true) then return end
+    local id, suffix = it.key:match("^(%d+):(%-?%d+)$")
+    if not id then return end
+    local str = ("item:%s::::::%s"):format(id, suffix ~= "0" and suffix or "")
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, _, link = pcall(get, str)
+    if ok and ns.Plain(link) then it.link = link end
+    if not it.icon then
+        local iget = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+        local ok2, icon = pcall(iget, tonumber(id))
+        if ok2 then it.icon = icon end
+    end
+    it.link = it.link or ("[предмет " .. id .. "]")
+end
+
+local function indexOf(it)
+    for i, x in ipairs(items) do if x == it then return i end end
+end
+
+local function broadcast(text)
+    if source and ns.Comm then ns.Comm.Send(text) end
+end
+
+local function sendList()
+    local parts = {}
+    for _, it in ipairs(items) do
+        parts[#parts + 1] = it.key .. ":" .. (it.given and "g" or it.gone and "x" or "")
+    end
+    broadcast(("LL^%s^%s"):format(source, table.concat(parts, ",")))
+end
+
+-- ---------------------------------------------------------------------------
 -- the loot window
 -- ---------------------------------------------------------------------------
 
@@ -147,8 +216,7 @@ local function wanted(slot)
     local link = GetLootSlotLink and GetLootSlotLink(slot)
     if not ns.Plain(link) then return nil end
     local icon, _, _, _, quality = GetLootSlotInfo(slot)
-    local threshold = GetLootThreshold and GetLootThreshold() or 2
-    if ns.Secret(quality) or (quality or 0) < threshold then return nil end
+    if ns.Secret(quality) or (quality or 0) < MIN_QUALITY then return nil end
     return link, icon, quality
 end
 
@@ -182,7 +250,7 @@ local function readLoot()
                 if x.link == link and not x.slot and not x.given and not x.gone then it = x break end
             end
             if not it then
-                it = { link = link, icon = icon, quality = quality, rolls = {} }
+                it = { key = keyOf(link) or link, link = link, icon = icon, rolls = {} }
                 items[#items + 1] = it
             end
             it.slot = slot
@@ -210,6 +278,7 @@ local function give(it, name)
             if ns.Plain(c) and ns.SameChar(c, name) then
                 it.pendingTo = ns.Canon(name)
                 GiveMasterLoot(it.slot, i)
+                broadcast(("LG^%s^%d^%s"):format(source, indexOf(it), it.pendingTo))
                 say(("[SJT] %s отримує %s"):format(ns.Short(name), it.link))
                 return
             end
@@ -220,6 +289,7 @@ local function give(it, name)
     -- no master loot here: tell the raid who won
     say(("[SJT] %s виграє %s"):format(ns.Short(name), it.link))
     it.given = ns.Canon(name)
+    broadcast(("LG^%s^%d^%s"):format(source, indexOf(it), it.given))
     LR.Refresh()
 end
 
@@ -243,14 +313,17 @@ function LR.Refresh()
     -- the items
     local maxScroll = math.max(0, #items - ITEM_ROWS)
     itemScroll = math.min(itemScroll, maxScroll)
+    local runner = iRunLoot()
     for i, row in ipairs(frame.itemRows) do
         local it = items[i + itemScroll]
         row.item = it
         if it then
+            resolve(it)
             row.icon:SetTexture(it.icon or 134400)
             row.name:SetText(it.link)
             row.status:SetText(statusOf(it))
             row.sel:SetShown(it == selected)
+            row.roll:SetShown(runner)
             row.roll:SetEnabled(not it.given and not it.gone)
             row.roll:SetText(it == active and "Ще раз" or "Roll")
             row:Show()
@@ -275,7 +348,7 @@ function LR.Refresh()
             row.value:SetText(r.value)
             local winner = r.value == top
             row.value:SetTextColor(winner and 0.4 or 1, winner and 1 or 1, winner and 0.4 or 1)
-            local show = winner and not it.given and not it.gone
+            local show = runner and winner and not it.given and not it.gone
             row.give:SetShown(show)
             if show then
                 row.give:SetText(canGive(it) and "Віддати" or "Оголосити")
@@ -288,7 +361,15 @@ function LR.Refresh()
     end
     local ties = 0
     for _, r in ipairs(list) do if r.value == top then ties = ties + 1 end end
-    frame.tie:SetShown(ties > 1 and not (it and (it.given or it.gone)))
+    frame.tie:SetShown(runner and ties > 1 and not (it and (it.given or it.gone)))
+    -- everyone: roll for the item now being rolled for
+    local mine = false
+    if it and it == active then
+        for _, r in ipairs(it.rolls) do if ns.SameChar(r.name, ns.Me()) then mine = true end end
+    end
+    frame.myRoll:SetShown(it ~= nil and it == active and not it.given and not it.gone)
+    frame.myRoll:SetEnabled(not mine)
+    frame.myRoll:SetText(mine and "Ти вже ролив" or "/roll")
 end
 
 local function startRoll(it)
@@ -296,12 +377,24 @@ local function startRoll(it)
     it.rolls = {}
     rollScroll = 0
     say(("[SJT] Рол на %s — пишіть /roll"):format(it.link))
+    broadcast(("LA^%s^%d"):format(source, indexOf(it)))
     LR.Refresh()
 end
 
 local function build()
     frame = UI.Window("SaintJavelinToolsLootRoll", UIParent, 700, 34 + ITEM_ROWS * ITEM_H + 24, { title = "Розролювання луту" })
-    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+    local pos = ns.db and ns.db.lootRollPos
+    if pos then
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos.x, pos.y)
+    else
+        frame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+    end
+    frame:SetClampedToScreen(true)
+    -- moved by its title bar; the place is kept
+    function frame:OnMoved()
+        local x, y = self:GetLeft(), self:GetTop()
+        if x and y and ns.db then ns.db.lootRollPos = { x = x, y = y } end
+    end
     frame:SetFrameStrata("HIGH")
 
     -- left: the items
@@ -359,7 +452,7 @@ local function build()
     end
     frame.empty = left:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     frame.empty:SetPoint("CENTER")
-    frame.empty:SetText("Відкрий лут з боса — предмети з'являться тут")
+    frame.empty:SetText("Тут з'являться Epic-предмети, коли лідер або Master Looter відкриє лут з боса")
 
     -- right: the rolls
     local right = CreateFrame("Frame", nil, frame)
@@ -382,7 +475,7 @@ local function build()
     frame.rollHint:SetPoint("TOPLEFT", 8, -40)
     frame.rollHint:SetPoint("RIGHT", -8, 0)
     frame.rollHint:SetJustifyH("LEFT")
-    frame.rollHint:SetText("Ще ніхто не ролив. Натисни Roll, і аддон попросить рейд написати /roll.")
+    frame.rollHint:SetText("Ще ніхто не ролив.")
     frame.rollRows = {}
     for i = 1, ROLL_ROWS do
         local row = CreateFrame("Frame", nil, right)
@@ -424,6 +517,12 @@ local function build()
         row.give:SetScript("OnLeave", GameTooltip_Hide)
         frame.rollRows[i] = row
     end
+    frame.myRoll = UI.Button(right, "/roll", 110, 22, "primary")
+    frame.myRoll:SetPoint("TOPRIGHT", -8, -4)
+    frame.myRoll:SetScript("OnClick", function()
+        if RandomRoll then RandomRoll(1, 100) end
+    end)
+    frame.rollTitle:SetPoint("RIGHT", frame.myRoll, "LEFT", -8, 0)
     frame.tie = right:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     frame.tie:SetPoint("BOTTOMLEFT", 8, 8)
     frame.tie:SetText("Нічия — можна натиснути «Ще раз» або віддати будь-кому з переможців")
@@ -450,9 +549,12 @@ end
 -- ---------------------------------------------------------------------------
 
 ns.On("LOOT_OPENED", function()
-    if ns.db and ns.db.lootRoll == false then return end
     if not iRunLoot() then return end
-    if readLoot() > 0 then LR.Show() else LR.Refresh() end
+    if readLoot() > 0 then
+        sendList()
+        if not (ns.db and ns.db.lootRoll == false) then LR.Show() end
+    end
+    LR.Refresh()
 end)
 
 ns.On("LOOT_SLOT_CLEARED", function(_, slot)
@@ -460,7 +562,10 @@ ns.On("LOOT_SLOT_CLEARED", function(_, slot)
         if it.slot == slot then
             it.slot = nil
             if it.pendingTo then it.given, it.pendingTo = it.pendingTo, nil
-            elseif not it.given then it.gone = true end
+            elseif not it.given then
+                it.gone = true
+                broadcast(("LX^%s^%d"):format(source, indexOf(it)))
+            end
             if active == it then active = nil end
         end
     end
@@ -473,6 +578,68 @@ ns.On("LOOT_CLOSED", function()
 end)
 
 ns.On("CHAT_MSG_SYSTEM", function(_, msg) onRoll(msg) end)
+
+-- from the leader or master looter
+local function fromRunner(sender, src)
+    return ns.Plain(src) and src ~= "" and runs(sender)
+end
+
+if ns.Comm then
+    ns.Comm.On("LL", function(sender, p)
+        if not fromRunner(sender, p[2]) or iRunLoot() then return end
+        if p[2] ~= source then
+            source = p[2]
+            items, active, selected = {}, nil, nil
+            rollScroll, itemScroll = 0, 0
+        end
+        local i = 0
+        for part in (p[3] or ""):gmatch("[^,]+") do
+            local id, suffix, state = part:match("^(%d+):(%-?%d+):?(%a?)$")
+            if id then
+                i = i + 1
+                local key = id .. ":" .. suffix
+                local it = items[i]
+                if not it or it.key ~= key then
+                    it = { key = key, rolls = {} }
+                    items[i] = it
+                end
+                if state == "x" then it.gone = true end
+                if state == "g" and not it.given then it.given = "?" end
+            end
+        end
+        for k = #items, i + 1, -1 do items[k] = nil end
+        if i > 0 and not (ns.db and ns.db.lootRoll == false) then LR.Show() end
+        LR.Refresh()
+    end)
+    ns.Comm.On("LA", function(sender, p)
+        if not fromRunner(sender, p[2]) or p[2] ~= source then return end
+        local it = items[tonumber(p[3] or "")]
+        if not it then return end
+        active, selected = it, it
+        it.rolls = {}
+        rollScroll = 0
+        if not (ns.db and ns.db.lootRoll == false) then LR.Show() end
+        LR.Refresh()
+    end)
+    ns.Comm.On("LG", function(sender, p)
+        if not fromRunner(sender, p[2]) or p[2] ~= source then return end
+        local it = items[tonumber(p[3] or "")]
+        if not it or not ns.Plain(p[4]) then return end
+        it.given = ns.Canon(p[4])
+        if active == it then active = nil end
+        LR.Refresh()
+    end)
+    ns.Comm.On("LX", function(sender, p)
+        if not fromRunner(sender, p[2]) or p[2] ~= source then return end
+        local it = items[tonumber(p[3] or "")]
+        if not it then return end
+        it.gone = true
+        if active == it then active = nil end
+        LR.Refresh()
+    end)
+end
+
+ns.On("GET_ITEM_INFO_RECEIVED", function() LR.Refresh() end)
 
 -- for tests
 LR._items = function() return items end
