@@ -20,6 +20,10 @@ local OPTIONS = {
       hint = "Також Ctrl+клік по кнопці біля мінікарти або /sjt raid.",
       get = function() return ns.db.raidButton ~= false end,
       set = function(v) ns.db.raidButton = v if ns.RaidCheck then ns.RaidCheck.UpdateButton() end end },
+    { label = "Вікно розролювання луту, коли я відкриваю лут з боса",
+      hint = "Для рейд-лідера або Master Looter. Також /sjt loot.",
+      get = function() return ns.db.lootRoll ~= false end,
+      set = function(v) ns.db.lootRoll = v end },
 }
 
 local function build(p)

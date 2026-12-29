@@ -1,0 +1,479 @@
+local _, ns = ...
+
+-- Loot rolls: when the raid leader or the master looter opens a boss's loot, a window lists the
+-- items. "Roll" links an item in raid chat and asks for /roll; the rolls are read from the
+-- system messages ("Name rolls 57 (1-100)") and shown by the item, highest first. The highest
+-- roller gets a button: give the item (master loot, loot window open) or announce the winner.
+
+local LR = {}
+ns.LootRoll = LR
+
+local UI = ns.UI
+local C = UI.C
+
+local ITEM_H = 44
+local ROLL_H = 20
+local ROLL_ROWS = 14
+local ITEM_ROWS = 8
+
+local frame
+local items = {}        -- { link, icon, quality, slot, rolls = { {name, value} }, given, gone, pendingTo }
+local source            -- GUID of the corpse or chest this loot came from
+local active            -- the item now being rolled for
+local selected          -- the item the right side shows
+local rollScroll, itemScroll = 0, 0
+
+-- ---------------------------------------------------------------------------
+-- the group
+-- ---------------------------------------------------------------------------
+
+local function groupUnits()
+    local out = { "player" }
+    if IsInRaid() then
+        for i = 1, GetNumGroupMembers() do out[#out + 1] = "raid" .. i end
+    else
+        for i = 1, (GetNumSubgroupMembers and GetNumSubgroupMembers() or 0) do out[#out + 1] = "party" .. i end
+    end
+    return out
+end
+
+local function unitFull(unit)
+    local a, b = UnitName(unit)
+    if type(a) ~= "string" or ns.Secret(a) then return nil end
+    if type(b) == "string" and b ~= "" and not ns.Secret(b) then return a .. " " .. b end
+    return a
+end
+
+-- the unit for a name in my group, or nil
+local function unitOf(name)
+    for _, u in ipairs(groupUnits()) do
+        local full = unitFull(u)
+        if full and (ns.SameChar(full, name) or ns.SameChar(ns.Canon(UnitName(u)), name)) then return u end
+    end
+end
+
+local function colored(name)
+    local u = unitOf(name)
+    local cls = u and select(2, UnitClass(u))
+    return ns.ColorName(ns.Short(name), cls)
+end
+
+local function lootMethod()
+    local get = (C_PartyInfo and C_PartyInfo.GetLootMethod) or GetLootMethod
+    if not get then return nil end
+    local ok, method, partyMaster, raidMaster = pcall(get)
+    if not ok then return nil end
+    return method, partyMaster, raidMaster
+end
+
+local function isMasterLoot()
+    local m = lootMethod()
+    return m == "master" or (Enum and Enum.LootMethod and m == Enum.LootMethod.Masterlooter) or m == 2
+end
+
+local function iAmMasterLooter()
+    local m, partyMaster, raidMaster = lootMethod()
+    if not isMasterLoot() then return false end
+    if partyMaster == 0 then return true end
+    if raidMaster and IsInRaid() and UnitIsUnit("raid" .. raidMaster, "player") then return true end
+    return false
+end
+
+-- may I run the rolls: raid leader, or the master looter
+local function iRunLoot()
+    if not IsInGroup() then return false end
+    return UnitIsGroupLeader("player") or iAmMasterLooter()
+end
+
+local function say(text)
+    local channel = IsInRaid() and "RAID" or (IsInGroup() and "PARTY") or nil
+    if not channel then ns.Print("ти не в групі") return end
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    pcall(send, text, channel)
+end
+
+-- ---------------------------------------------------------------------------
+-- rolls from chat
+-- ---------------------------------------------------------------------------
+
+-- "%s rolls %d (%d-%d)" from the game's own string, so it follows the client language
+local ROLL_PATTERN
+local function rollPattern()
+    if ROLL_PATTERN then return ROLL_PATTERN end
+    local fmt = RANDOM_ROLL_RESULT or "%s rolls %d (%d-%d)"
+    local p = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^])", "%%%1")
+    p = p:gsub("%%%d?%$?s", "(.+)"):gsub("%%%d?%$?d", "(%%d+)")
+    ROLL_PATTERN = "^" .. p .. "$"
+    return ROLL_PATTERN
+end
+
+local function sortedRolls(it)
+    local list = {}
+    for _, r in ipairs(it.rolls) do list[#list + 1] = r end
+    table.sort(list, function(a, b)
+        if a.value ~= b.value then return a.value > b.value end
+        return a.at < b.at
+    end)
+    return list
+end
+
+local function onRoll(msg)
+    if not active or not ns.Plain(msg) then return end
+    local name, value, lo, hi = msg:match(rollPattern())
+    if not name then return end
+    value, lo, hi = tonumber(value), tonumber(lo), tonumber(hi)
+    if not value or lo ~= 1 or hi ~= 100 then return end
+    if not unitOf(name) then return end
+    for _, r in ipairs(active.rolls) do
+        if ns.SameChar(r.name, name) then
+            r.again = (r.again or 0) + 1          -- only the first roll counts
+            LR.Refresh()
+            return
+        end
+    end
+    active.rolls[#active.rolls + 1] = { name = ns.Canon(name), value = value, at = GetTime() }
+    LR.Refresh()
+end
+
+-- ---------------------------------------------------------------------------
+-- the loot window
+-- ---------------------------------------------------------------------------
+
+local function lootOpen()
+    return LootFrame and LootFrame:IsShown() or (GetNumLootItems and GetNumLootItems() > 0)
+end
+
+local function wanted(slot)
+    local link = GetLootSlotLink and GetLootSlotLink(slot)
+    if not ns.Plain(link) then return nil end
+    local icon, _, _, _, quality = GetLootSlotInfo(slot)
+    local threshold = GetLootThreshold and GetLootThreshold() or 2
+    if ns.Secret(quality) or (quality or 0) < threshold then return nil end
+    return link, icon, quality
+end
+
+local function readLoot()
+    local n = GetNumLootItems and GetNumLootItems() or 0
+    -- nothing worth rolling (trash, a herb, gold): leave the list as it is
+    local any = false
+    for slot = 1, n do if wanted(slot) then any = true break end end
+    if not any then return 0 end
+    local src
+    if GetLootSourceInfo then
+        for slot = 1, n do
+            local guid = GetLootSourceInfo(slot)
+            if ns.Plain(guid) then src = guid break end
+        end
+    end
+    -- loot from another boss: a new list (what was given stays given)
+    if src and src ~= source then
+        source = src
+        items, active, selected = {}, nil, nil
+        rollScroll, itemScroll = 0, 0
+    end
+    for _, it in ipairs(items) do it.slot = nil end
+    local found = 0
+    for slot = 1, n do
+        local link, icon, quality = wanted(slot)
+        if link then
+            found = found + 1
+            local it
+            for _, x in ipairs(items) do
+                if x.link == link and not x.slot and not x.given and not x.gone then it = x break end
+            end
+            if not it then
+                it = { link = link, icon = icon, quality = quality, rolls = {} }
+                items[#items + 1] = it
+            end
+            it.slot = slot
+        end
+    end
+    -- the same loot without an item it had: someone took it meanwhile
+    for _, it in ipairs(items) do
+        if not it.slot and not it.given then it.gone = true end
+    end
+    return found
+end
+
+-- ---------------------------------------------------------------------------
+-- giving
+-- ---------------------------------------------------------------------------
+
+local function canGive(it)
+    return it.slot and iAmMasterLooter() and lootOpen() and GiveMasterLoot and GetMasterLootCandidate and true or false
+end
+
+local function give(it, name)
+    if canGive(it) then
+        for i = 1, 40 do
+            local c = GetMasterLootCandidate(it.slot, i)
+            if ns.Plain(c) and ns.SameChar(c, name) then
+                it.pendingTo = ns.Canon(name)
+                GiveMasterLoot(it.slot, i)
+                say(("[SJT] %s отримує %s"):format(ns.Short(name), it.link))
+                return
+            end
+        end
+        ns.Print(ns.Short(name) .. " не може отримати цей предмет (немає серед кандидатів на лут)")
+        return
+    end
+    -- no master loot here: tell the raid who won
+    say(("[SJT] %s виграє %s"):format(ns.Short(name), it.link))
+    it.given = ns.Canon(name)
+    LR.Refresh()
+end
+
+-- ---------------------------------------------------------------------------
+-- drawing
+-- ---------------------------------------------------------------------------
+
+local function statusOf(it)
+    if it.given then return "|cff66dd66віддано: " .. colored(it.given) .. "|r" end
+    if it.gone then return "|cff888888забрано з луту|r" end
+    if it == active then return ("|cffffd100йде рол — %d|r"):format(#it.rolls) end
+    if #it.rolls > 0 then
+        local top = sortedRolls(it)[1]
+        return ("рол завершено: %s %d"):format(colored(top.name), top.value)
+    end
+    return "|cff888888ще не ролили|r"
+end
+
+function LR.Refresh()
+    if not frame or not frame:IsShown() then return end
+    -- the items
+    local maxScroll = math.max(0, #items - ITEM_ROWS)
+    itemScroll = math.min(itemScroll, maxScroll)
+    for i, row in ipairs(frame.itemRows) do
+        local it = items[i + itemScroll]
+        row.item = it
+        if it then
+            row.icon:SetTexture(it.icon or 134400)
+            row.name:SetText(it.link)
+            row.status:SetText(statusOf(it))
+            row.sel:SetShown(it == selected)
+            row.roll:SetEnabled(not it.given and not it.gone)
+            row.roll:SetText(it == active and "Ще раз" or "Roll")
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    frame.empty:SetShown(#items == 0)
+    -- the rolls of the selected item
+    local it = selected
+    local list = it and sortedRolls(it) or {}
+    frame.rollTitle:SetText(it and it.link or "Обери предмет ліворуч")
+    frame.rollHint:SetShown(it ~= nil and #list == 0)
+    local top = list[1] and list[1].value
+    rollScroll = math.min(rollScroll, math.max(0, #list - ROLL_ROWS))
+    for i, row in ipairs(frame.rollRows) do
+        local r = list[i + rollScroll]
+        if r then
+            local place = i + rollScroll
+            row.place:SetText(place .. ".")
+            row.name:SetText(colored(r.name) .. (r.again and (" |cff888888(ролив ще %d)|r"):format(r.again) or ""))
+            row.value:SetText(r.value)
+            local winner = r.value == top
+            row.value:SetTextColor(winner and 0.4 or 1, winner and 1 or 1, winner and 0.4 or 1)
+            local show = winner and not it.given and not it.gone
+            row.give:SetShown(show)
+            if show then
+                row.give:SetText(canGive(it) and "Віддати" or "Оголосити")
+                row.give.name = r.name
+            end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    local ties = 0
+    for _, r in ipairs(list) do if r.value == top then ties = ties + 1 end end
+    frame.tie:SetShown(ties > 1 and not (it and (it.given or it.gone)))
+end
+
+local function startRoll(it)
+    active, selected = it, it
+    it.rolls = {}
+    rollScroll = 0
+    say(("[SJT] Рол на %s — пишіть /roll"):format(it.link))
+    LR.Refresh()
+end
+
+local function build()
+    frame = UI.Window("SaintJavelinToolsLootRoll", UIParent, 700, 34 + ITEM_ROWS * ITEM_H + 24, { title = "Розролювання луту" })
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+    frame:SetFrameStrata("HIGH")
+
+    -- left: the items
+    local left = CreateFrame("Frame", nil, frame)
+    left:SetPoint("TOPLEFT", 12, -34)
+    left:SetSize(360, ITEM_ROWS * ITEM_H)
+    left:EnableMouseWheel(true)
+    left:SetScript("OnMouseWheel", function(_, d)
+        itemScroll = math.max(0, math.min(math.max(0, #items - ITEM_ROWS), itemScroll - d))
+        LR.Refresh()
+    end)
+    frame.itemRows = {}
+    for i = 1, ITEM_ROWS do
+        local row = CreateFrame("Button", nil, left)
+        row:SetHeight(ITEM_H)
+        row:SetPoint("TOPLEFT", 0, -(i - 1) * ITEM_H)
+        row:SetPoint("RIGHT")
+        local bg = row:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        if i % 2 == 1 then bg:SetColorTexture(1, 1, 1, 0.06) else bg:SetColorTexture(0, 0, 0, 0.3) end
+        row.sel = row:CreateTexture(nil, "BORDER")
+        row.sel:SetAllPoints()
+        row.sel:SetColorTexture(0.3, 0.6, 1, 0.22)
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.08)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(34, 34)
+        row.icon:SetPoint("LEFT", 5, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.roll = UI.Button(row, "Roll", 64, 24, "primary")
+        row.roll:SetPoint("RIGHT", -6, 0)
+        row.roll:SetScript("OnClick", function() if row.item then startRoll(row.item) end end)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -2)
+        row.name:SetPoint("RIGHT", row.roll, "LEFT", -6, 0)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.status:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, 2)
+        row.status:SetPoint("RIGHT", row.roll, "LEFT", -6, 0)
+        row.status:SetJustifyH("LEFT")
+        row.status:SetWordWrap(false)
+        row:SetScript("OnClick", function(self)
+            if self.item then selected = self.item rollScroll = 0 LR.Refresh() end
+        end)
+        row:SetScript("OnEnter", function(self)
+            if not self.item then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            pcall(GameTooltip.SetHyperlink, GameTooltip, self.item.link)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
+        frame.itemRows[i] = row
+    end
+    frame.empty = left:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    frame.empty:SetPoint("CENTER")
+    frame.empty:SetText("Відкрий лут з боса — предмети з'являться тут")
+
+    -- right: the rolls
+    local right = CreateFrame("Frame", nil, frame)
+    right:SetPoint("TOPLEFT", left, "TOPRIGHT", 12, 0)
+    right:SetPoint("BOTTOMRIGHT", -12, 24)
+    local rbg = right:CreateTexture(nil, "BACKGROUND")
+    rbg:SetAllPoints()
+    rbg:SetColorTexture(0, 0, 0, 0.3)
+    right:EnableMouseWheel(true)
+    right:SetScript("OnMouseWheel", function(_, d)
+        rollScroll = math.max(0, rollScroll - d)
+        LR.Refresh()
+    end)
+    frame.rollTitle = right:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    frame.rollTitle:SetPoint("TOPLEFT", 8, -8)
+    frame.rollTitle:SetPoint("RIGHT", -8, 0)
+    frame.rollTitle:SetJustifyH("LEFT")
+    frame.rollTitle:SetWordWrap(false)
+    frame.rollHint = right:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    frame.rollHint:SetPoint("TOPLEFT", 8, -40)
+    frame.rollHint:SetPoint("RIGHT", -8, 0)
+    frame.rollHint:SetJustifyH("LEFT")
+    frame.rollHint:SetText("Ще ніхто не ролив. Натисни Roll, і аддон попросить рейд написати /roll.")
+    frame.rollRows = {}
+    for i = 1, ROLL_ROWS do
+        local row = CreateFrame("Frame", nil, right)
+        row:SetHeight(ROLL_H)
+        row:SetPoint("TOPLEFT", 0, -30 - (i - 1) * ROLL_H)
+        row:SetPoint("RIGHT")
+        local bg = row:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        if i % 2 == 1 then bg:SetColorTexture(1, 1, 1, 0.05) end
+        row.place = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        row.place:SetPoint("LEFT", 8, 0)
+        row.place:SetWidth(24)
+        row.place:SetJustifyH("RIGHT")
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.name:SetPoint("LEFT", 38, 0)
+        row.name:SetWidth(150)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.value:SetPoint("LEFT", 192, 0)
+        row.value:SetWidth(30)
+        row.value:SetJustifyH("RIGHT")
+        row.give = UI.Button(row, "Віддати", 74, 18, "primary")
+        row.give:SetPoint("RIGHT", -6, 0)
+        row.give:SetScript("OnClick", function(self)
+            if selected and self.name then give(selected, self.name) end
+        end)
+        row.give:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if selected and canGive(selected) then
+                GameTooltip:AddLine("Віддати предмет " .. ns.Short(self.name), 1, 1, 1)
+                GameTooltip:AddLine("Master Loot: предмет одразу піде гравцю", 0.7, 0.7, 0.7, true)
+            else
+                GameTooltip:AddLine("Оголосити в рейд, що виграв " .. ns.Short(self.name), 1, 1, 1)
+                GameTooltip:AddLine("Віддати одразу можна, коли ти Master Looter і лут з боса відкритий", 0.7, 0.7, 0.7, true)
+            end
+            GameTooltip:Show()
+        end)
+        row.give:SetScript("OnLeave", GameTooltip_Hide)
+        frame.rollRows[i] = row
+    end
+    frame.tie = right:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    frame.tie:SetPoint("BOTTOMLEFT", 8, 8)
+    frame.tie:SetText("Нічия — можна натиснути «Ще раз» або віддати будь-кому з переможців")
+
+    frame.foot = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    frame.foot:SetPoint("BOTTOMLEFT", 14, 8)
+    frame.foot:SetText("Рахується перший /roll 1-100 кожного гравця з групи")
+    frame:Hide()
+end
+
+function LR.Show()
+    if not frame then build() end
+    frame:Show()
+    if not selected then selected = active or items[1] end
+    LR.Refresh()
+end
+
+function LR.Toggle()
+    if frame and frame:IsShown() then frame:Hide() else LR.Show() end
+end
+
+-- ---------------------------------------------------------------------------
+-- events
+-- ---------------------------------------------------------------------------
+
+ns.On("LOOT_OPENED", function()
+    if ns.db and ns.db.lootRoll == false then return end
+    if not iRunLoot() then return end
+    if readLoot() > 0 then LR.Show() else LR.Refresh() end
+end)
+
+ns.On("LOOT_SLOT_CLEARED", function(_, slot)
+    for _, it in ipairs(items) do
+        if it.slot == slot then
+            it.slot = nil
+            if it.pendingTo then it.given, it.pendingTo = it.pendingTo, nil
+            elseif not it.given then it.gone = true end
+            if active == it then active = nil end
+        end
+    end
+    LR.Refresh()
+end)
+
+ns.On("LOOT_CLOSED", function()
+    for _, it in ipairs(items) do it.slot, it.pendingTo = nil, nil end
+    LR.Refresh()
+end)
+
+ns.On("CHAT_MSG_SYSTEM", function(_, msg) onRoll(msg) end)
+
+-- for tests
+LR._items = function() return items end
+LR._pattern = rollPattern

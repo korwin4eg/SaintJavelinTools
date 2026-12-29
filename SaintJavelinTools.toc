@@ -30,4 +30,5 @@ Recipes.lua
 Settings.lua
 Dashboard.lua
 RaidCheck.lua
+LootRoll.lua
 MinimapButton.lua
