@@ -411,9 +411,11 @@ function LR.Refresh()
             row.header:SetText(e.header)
             row.header:Show()
             row.place:Hide() row.name:Hide() row.value:Hide() row.give:Hide()
+            row.rollName = nil
             row:Show()
         elseif e then
             local r = e.r
+            row.rollName = r.name
             row.header:Hide()
             row.place:Show() row.name:Show() row.value:Show()
             row.place:SetText(e.place .. ".")
@@ -429,6 +431,7 @@ function LR.Refresh()
             end
             row:Show()
         else
+            row.rollName = nil
             row:Hide()
         end
     end
@@ -581,13 +584,29 @@ local function build()
     frame.rollHint:SetText("Ще ніхто не ролив.")
     frame.rollRows = {}
     for i = 1, ROLL_ROWS do
-        local row = CreateFrame("Frame", nil, right)
+        local row = CreateFrame("Button", nil, right)
         row:SetHeight(ROLL_H)
         row:SetPoint("TOPLEFT", 0, -30 - (i - 1) * ROLL_H)
         row:SetPoint("RIGHT")
         local bg = row:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
         if i % 2 == 1 then bg:SetColorTexture(1, 1, 1, 0.05) end
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.08)
+        -- right click on a roller: give the item to them, winner or not
+        row:RegisterForClicks("RightButtonUp")
+        row:SetScript("OnClick", function(self)
+            local it, name = selected, self.rollName
+            if not it or not name or it.given or it.gone or not iRunLoot() then return end
+            if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+            MenuUtil.CreateContextMenu(self, function(_, root)
+                root:CreateTitle(colored(name))
+                root:CreateButton(canGive(it) and "Віддати" or "Віддати (оголосити в рейд)", function()
+                    give(it, name)
+                end)
+            end)
+        end)
         row.header = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         row.header:SetPoint("LEFT", 8, 0)
         row.header:Hide()
@@ -618,6 +637,7 @@ local function build()
                 GameTooltip:AddLine("Оголосити в рейд, що виграв " .. ns.Short(self.name), 1, 1, 1)
                 GameTooltip:AddLine("Віддати одразу можна, коли ти Master Looter і лут з боса відкритий", 0.7, 0.7, 0.7, true)
             end
+            GameTooltip:AddLine("Правий клік по іншому гравцю — віддати йому", 0.7, 0.7, 0.7, true)
             GameTooltip:Show()
         end)
         row.give:SetScript("OnLeave", GameTooltip_Hide)
