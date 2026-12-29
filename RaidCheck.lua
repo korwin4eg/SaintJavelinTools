@@ -147,9 +147,15 @@ local function fromReport(name)
     if not r or GetTime() - r.at > 120 then return nil end
     local out = { e = {}, rb = {}, reported = true }
     local passed = GetTime() - r.at
+    out.oilKnown = true                     -- the player's addon answered: no oil means none
     for _, b in ipairs(r.list) do
+        if b[1] == "o" then
+            out.oil = { enchant = b[2], left = b[3] and math.max(0, b[3] - passed) or nil, name = b[4] }
+        end
         local x = { spell = b[2], left = b[3] and math.max(0, b[3] - passed) or nil, icon = spellIcon(b[2]), name = spellName(b[2]) }
-        if b[1] == "e" then table.insert(out.e, x)
+        if b[1] == "o" then
+            -- done above
+        elseif b[1] == "e" then table.insert(out.e, x)
         elseif b[1] == "f" or b[1] == "w" then out[b[1]] = x
         else
             -- a class buff: which one, by its name here
@@ -159,6 +165,54 @@ local function fromReport(name)
         end
     end
     return out
+end
+
+-- ---------------------------------------------------------------------------
+-- weapon oils and stones: a temporary enchant on the weapon, not a buff. The game tells it only
+-- about yourself, so other players' come from their addons.
+-- ---------------------------------------------------------------------------
+
+-- icons by the English name of the enchant (items: Brilliant Mana Oil, Brilliant Wizard Oil,
+-- Dense Sharpening Stone, Dense Weightstone, Elemental Sharpening Stone)
+local OIL_ITEMS = { { "Mana Oil", 20748 }, { "Wizard Oil", 20749 }, { "Elemental", 18262 },
+    { "Sharpening", 12404 }, { "Weightstone", 12643 } }
+local OIL_DEFAULT_ITEM = 20748
+
+local function itemIcon(id)
+    local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+    local ok, t = pcall(get, id)
+    return ok and t or nil
+end
+
+function RC.OilIcon(name)
+    for _, o in ipairs(OIL_ITEMS) do
+        if name and name:find(o[1], 1, true) then return itemIcon(o[2]) end
+    end
+    return itemIcon(OIL_DEFAULT_ITEM)
+end
+
+-- my main-hand temporary enchant: { enchant, left, name } or nil
+local function myWeapon()
+    if not GetWeaponEnchantInfo then return nil end
+    local has, expMs, _, enchantID = GetWeaponEnchantInfo()
+    if not has then return nil end
+    local name
+    -- the enchant's name from the weapon's tooltip: "Brilliant Mana Oil (29 min)"
+    if C_TooltipInfo and C_TooltipInfo.GetInventoryItem then
+        local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", 16)
+        if ok and type(data) == "table" and data.lines then
+            for _, l in ipairs(data.lines) do
+                local t = l.leftText
+                if type(t) == "string" and not ns.Secret(t) then
+                    local n = t:match("^(.-) %(%d+ [^%)]+%)$")
+                    if n then name = n break end
+                end
+            end
+        end
+    end
+    -- game data stays English: another language's name is not sent
+    if name and name:find("[\128-\255]") then name = nil end
+    return { enchant = enchantID or 0, left = (expMs or 0) / 1000, name = name }
 end
 
 -- ---------------------------------------------------------------------------
@@ -176,6 +230,11 @@ local function myList()
     for _, b in ipairs(s.e) do add("e", b) end
     if s.w then add("w", s.w) end
     for _, b in pairs(s.rb) do add("b", b) end
+    local w = myWeapon()
+    if w then
+        local name = (w.name or ""):gsub("[:,%^]", "")
+        parts[#parts + 1] = ("o:%d:%d:%s"):format(w.enchant, math.floor(w.left), name)
+    end
     return table.concat(parts, ",")
 end
 
@@ -192,7 +251,12 @@ ns.Comm.On("BF", function(sender, p)
     local list = {}
     for part in (p[3] or ""):gmatch("[^,]+") do
         local kind, id, left = part:match("^([fewb]):(%d+):(%d+)$")
-        if kind then list[#list + 1] = { kind, tonumber(id), tonumber(left) } end
+        if kind then
+            list[#list + 1] = { kind, tonumber(id), tonumber(left) }
+        else
+            local eid, sec, name = part:match("^o:(%d+):(%d+):?(.*)$")
+            if eid then list[#list + 1] = { "o", tonumber(eid), tonumber(sec), name ~= "" and name or nil } end
+        end
     end
     reports[ns.Canon(sender)] = { at = GetTime(), list = list }
     if frame and frame:IsShown() then RC.Refresh() end
@@ -232,9 +296,13 @@ local function buffIcon(parent)
     b.time:SetPoint("LEFT", b.tex, "RIGHT", 2, 0)
     b:EnableMouse(true)
     b:SetScript("OnEnter", function(self)
-        if not self.spell then return end
+        if not self.spell and not self.label then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        pcall(GameTooltip.SetSpellByID, GameTooltip, self.spell)
+        if self.spell then
+            pcall(GameTooltip.SetSpellByID, GameTooltip, self.spell)
+        else
+            GameTooltip:AddLine(self.label, 1, 1, 1)
+        end
         if self.left then GameTooltip:AddLine(("Лишилось: %s"):format(fmtLeft(self.left)), 1, 1, 1) end
         GameTooltip:Show()
     end)
@@ -244,8 +312,8 @@ end
 
 local function setBuff(w, b)
     if not b then w:Hide() return end
-    w.spell, w.left = b.spell, b.left
-    w.tex:SetTexture(b.icon or spellIcon(b.spell) or 134400)
+    w.spell, w.left, w.label = b.spell, b.left, b.label
+    w.tex:SetTexture(b.icon or (b.spell and spellIcon(b.spell)) or 134400)
     w.time:SetText(fmtLeft(b.left))
     w.time:SetTextColor(leftColor(b.left))
     w:Show()
@@ -264,7 +332,8 @@ local COLDEF = {
     elixirs = { x = 224, w = 3 * SLOT_STEP + 6 },
     food    = { x = 374, w = 64 },
 }
-local x0 = 438
+COLDEF.oil = { x = 438, w = 64 }
+local x0 = 502
 for k, b in ipairs(RAID_BUFFS) do
     COLDEF[b.key] = { x = x0 + (k - 1) * 62, w = 62 }
 end
@@ -321,6 +390,9 @@ local function makeRow(parent, i)
     r.food = buffIcon(r)
     r.food:SetPoint("LEFT", cellX("food"), 0)
     r.noFood = missingText(r, "food")
+    r.oil = buffIcon(r)
+    r.oil:SetPoint("LEFT", cellX("oil"), 0)
+    r.noOil = missingText(r, "oil")
     -- class buffs and blessings: one column each
     r.rb, r.noRb = {}, {}
     for _, b in ipairs(RAID_BUFFS) do
@@ -439,6 +511,7 @@ function RC.Refresh()
             r.ready:Hide()
         end
         r.flask:Hide() r.noFlask:Hide() r.food:Hide() r.noFood:Hide() r.noElix:Hide()
+        r.oil:Hide() r.noOil:Hide()
         for _, e in ipairs(r.elix) do e:Hide() end
         for _, b in ipairs(RAID_BUFFS) do r.rb[b.key]:Hide() r.noRb[b.key]:Hide() end
         if not m.online then
@@ -466,6 +539,22 @@ function RC.Refresh()
                 missing(r.noElix, "немає")
             end
             if s.w then setBuff(r.food, s.w) nFood = nFood + 1 else missing(r.noFood, "немає") end
+            -- weapon oil: mine from the game, others' from their addons
+            local oil, known = s.oil, s.oilKnown
+            if m.unit == "player" or (UnitIsUnit and UnitIsUnit(m.unit, "player")) then
+                local w = myWeapon()
+                oil, known = w, true
+            elseif not oil and not s.reported then
+                local rp = fromReport(m.name)
+                if rp then oil, known = rp.oil, true end
+            end
+            if oil then
+                setBuff(r.oil, { label = oil.name or "Оливка / камінь на зброї", left = oil.left, icon = RC.OilIcon(oil.name) })
+            else
+                r.noOil:SetText(known and "—" or "?")
+                r.noOil:SetTextColor(0.6, 0.6, 0.6)
+                r.noOil:Show()
+            end
         end
         r:Show()
     end
@@ -536,6 +625,25 @@ local function build()
     col("flask", 17626, "Фласка")
     col("elixirs", 17538, "Еліксири")
     col("food", WELL_FED_SPELL, "Їжа (Well Fed)")
+    do
+        -- the oil column: an item icon, not a spell
+        local d = COLDEF.oil
+        local f = CreateFrame("Frame", nil, head)
+        f:SetSize(22, 22)
+        f:SetPoint("LEFT", d.x + math.floor((d.w - 22) / 2), 0)
+        local t = f:CreateTexture(nil, "ARTWORK")
+        t:SetAllPoints()
+        t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        t:SetTexture(RC.OilIcon("Mana Oil") or 134400)
+        f:EnableMouse(true)
+        f:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Оливка чи камінь на зброї", 1, 0.82, 0)
+            GameTooltip:AddLine("Видно лише в тих, у кого стоїть аддон. \"?\" — невідомо.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        f:SetScript("OnLeave", GameTooltip_Hide)
+    end
     for _, b in ipairs(RAID_BUFFS) do
         col(b.key, b.spells[#b.spells], spellName(b.spells[#b.spells]) or b.label)
     end
@@ -556,7 +664,7 @@ local function build()
     local hbg = head:CreateTexture(nil, "BACKGROUND")
     hbg:SetAllPoints()
     hbg:SetColorTexture(0, 0, 0, 0.45)
-    local edges = { COLDEF.flask.x, COLDEF.elixirs.x, COLDEF.food.x }
+    local edges = { COLDEF.flask.x, COLDEF.elixirs.x, COLDEF.food.x, COLDEF.oil.x }
     for _, b in ipairs(RAID_BUFFS) do edges[#edges + 1] = COLDEF[b.key].x end
     -- over the rows, so the stripes don't hide the lines
     local grid = CreateFrame("Frame", nil, frame)
