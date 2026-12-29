@@ -466,28 +466,66 @@ local READY_ICON = {
     waiting = "Interface\\RaidFrame\\ReadyCheck-Waiting",
 }
 local readyShown = false
-local readyFinal = {}            -- [name] = status at the end of the check
+local readyAnswers = {}          -- [name] = "ready" / "notready": answers as they come in
+local readyOver = false          -- the check has ended: no answer means not ready
+local readyToken = 0
+
+local function plainStatus(unit)
+    local ok, st = pcall(GetReadyCheckStatus or function() end, unit)
+    if ok and type(st) == "string" and not ns.Secret(st) and READY_ICON[st] then return st end
+end
+
+local function unitKey(unit)
+    local n = GetUnitName and GetUnitName(unit, true)
+    return ns.Plain(n) and ns.Canon(n) or nil
+end
+
 local function readyState(unit)
     if not readyShown then return nil end
-    local st = GetReadyCheckStatus and GetReadyCheckStatus(unit)
-    if st and READY_ICON[st] then return st end
-    local n = GetUnitName and GetUnitName(unit, true)
-    return n and readyFinal[ns.Canon(n)] or nil
+    local key = unitKey(unit)
+    local answer = key and readyAnswers[key]
+    if answer then return answer end
+    local st = plainStatus(unit)
+    if st and not (readyOver and st == "waiting") then return st end
+    return readyOver and "notready" or "waiting"
 end
-ns.On("READY_CHECK", function()
-    readyShown, readyFinal = true, {}
+ns.On("READY_CHECK", function(_, initiator)
+    readyShown, readyOver, readyAnswers = true, false, {}
+    readyToken = readyToken + 1
+    -- whoever starts the check is ready by the game's rules
+    if ns.Plain(initiator) and ns.Canon(initiator) then readyAnswers[ns.Canon(initiator)] = "ready" end
     if frame and frame:IsShown() then RC.Refresh() end
 end)
-ns.On("READY_CHECK_CONFIRM", function() if frame and frame:IsShown() then RC.Refresh() end end)
-ns.On("READY_CHECK_FINISHED", function()
-    -- keep what everyone answered for a minute; who did not answer counts as not ready
-    for i = 1, (GetNumGroupMembers() or 0) do
-        local unit = IsInRaid() and ("raid" .. i) or (i == 1 and "player" or ("party" .. (i - 1)))
-        local n = GetUnitName(unit, true)
-        local st = GetReadyCheckStatus and GetReadyCheckStatus(unit)
-        if n then readyFinal[ns.Canon(n)] = (st == "ready") and "ready" or "notready" end
+ns.On("READY_CHECK_CONFIRM", function(_, unit, isReady)
+    -- the answer as it comes: the game clears every status once the check is over
+    if ns.Plain(unit) and not ns.Secret(isReady) then
+        local key = unitKey(unit)
+        if key then readyAnswers[key] = isReady and "ready" or "notready" end
     end
-    C_Timer.After(60, function() readyShown = false if frame and frame:IsShown() then RC.Refresh() end end)
+    if frame and frame:IsShown() then RC.Refresh() end
+end)
+ns.On("READY_CHECK_FINISHED", function()
+    -- keep the answers for a minute; still waiting at the end counts as not ready
+    for _, unit in ipairs(IsInRaid() and {} or { "player" }) do
+        local key = unitKey(unit)
+        local st = plainStatus(unit)
+        if key and not readyAnswers[key] and st and st ~= "waiting" then readyAnswers[key] = st end
+    end
+    if IsInRaid() then
+        for i = 1, (GetNumGroupMembers() or 0) do
+            local unit = "raid" .. i
+            local key = unitKey(unit)
+            local st = plainStatus(unit)
+            if key and not readyAnswers[key] and st and st ~= "waiting" then readyAnswers[key] = st end
+        end
+    end
+    readyOver = true
+    local token = readyToken
+    C_Timer.After(60, function()
+        if token ~= readyToken then return end      -- a newer check is on
+        readyShown = false
+        if frame and frame:IsShown() then RC.Refresh() end
+    end)
     if frame and frame:IsShown() then RC.Refresh() end
 end)
 

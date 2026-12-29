@@ -1,5 +1,9 @@
 # Saint Javelin Tools
 
+## Unreleased
+
+- Raid check: after a ready check everyone who answered "ready" keeps the green tick; before, the game had already cleared the answers when the check ended, so all showed a red cross.
+
 ## 0.6.16
 
 - Loot rolls: when the raid leader or the master looter opens a boss's loot, a window with its Epic and better items opens for everyone in the group with the addon (movable, its place is kept). The leader or master looter clicks "Roll": the item is linked in raid chat with a call to roll — main spec /roll (1-100), off spec /roll 99 (1-99). Everyone else gets MS and OS buttons by the item being rolled for. Every copy shows the rolls in two lists, main spec and off spec, highest first; main spec wins over off spec. The window grows to show every roll of a full raid, as far as the screen allows. By the winner the leader or master looter gets a button: give the item (master loot) or announce the winner; a right click on any other roller opens a menu with their name and "Give". After an item is given the next one can be rolled for, and its rolls count anew. A setting turns the window off; /sjt loot opens it.
