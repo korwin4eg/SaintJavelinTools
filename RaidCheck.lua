@@ -266,7 +266,7 @@ local function missing(fs, text)
     fs:Show()
 end
 
-local COLS = { name = 12, flask = 160, elixirs = 230, food = 375, buffs = 445, bless = 705 }
+local COLS = { ready = 4, name = 26, flask = 160, elixirs = 230, food = 375, buffs = 445, bless = 705 }
 local ELIXIR_SLOTS = 3
 
 local function makeRow(parent, i)
@@ -285,6 +285,10 @@ local function makeRow(parent, i)
     r:EnableMouse(true)
     r:SetScript("OnEnter", function() hl:Show() end)
     r:SetScript("OnLeave", function() hl:Hide() end)
+    r.ready = r:CreateTexture(nil, "ARTWORK")
+    r.ready:SetSize(16, 16)
+    r.ready:SetPoint("LEFT", COLS.ready, 0)
+    r.ready:Hide()
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     r.name:SetPoint("LEFT", COLS.name, 0)
     r.name:SetWidth(COLS.flask - COLS.name - 8)
@@ -358,6 +362,59 @@ end
 
 local lastScan = {}
 
+-- ready check: the game's own, and its answers next to each name until a while after it ends
+local READY_ICON = {
+    ready = "Interface\\RaidFrame\\ReadyCheck-Ready",
+    notready = "Interface\\RaidFrame\\ReadyCheck-NotReady",
+    waiting = "Interface\\RaidFrame\\ReadyCheck-Waiting",
+}
+local readyShown = false
+local readyFinal = {}            -- [name] = status at the end of the check
+local function readyState(unit)
+    if not readyShown then return nil end
+    local st = GetReadyCheckStatus and GetReadyCheckStatus(unit)
+    if st and READY_ICON[st] then return st end
+    local n = GetUnitName and GetUnitName(unit, true)
+    return n and readyFinal[ns.Canon(n)] or nil
+end
+ns.On("READY_CHECK", function()
+    readyShown, readyFinal = true, {}
+    if frame and frame:IsShown() then RC.Refresh() end
+end)
+ns.On("READY_CHECK_CONFIRM", function() if frame and frame:IsShown() then RC.Refresh() end end)
+ns.On("READY_CHECK_FINISHED", function()
+    -- keep what everyone answered for a minute; who did not answer counts as not ready
+    for i = 1, (GetNumGroupMembers() or 0) do
+        local unit = IsInRaid() and ("raid" .. i) or (i == 1 and "player" or ("party" .. (i - 1)))
+        local n = GetUnitName(unit, true)
+        local st = GetReadyCheckStatus and GetReadyCheckStatus(unit)
+        if n then readyFinal[ns.Canon(n)] = (st == "ready") and "ready" or "notready" end
+    end
+    C_Timer.After(60, function() readyShown = false if frame and frame:IsShown() then RC.Refresh() end end)
+    if frame and frame:IsShown() then RC.Refresh() end
+end)
+
+local function startReadyCheck()
+    if not (IsInGroup() or IsInRaid()) then ns.Print("ти не в групі") return end
+    if IsInRaid() and not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
+        ns.Print("ready check запускає лідер або помічник рейду")
+        return
+    end
+    if DoReadyCheck then DoReadyCheck() end
+end
+
+-- pull timer: the game's countdown (boss mods show it too); DBM's /pull when there is no countdown
+local function pull(sec)
+    if not (IsInGroup() or IsInRaid()) then ns.Print("ти не в групі") return end
+    if C_PartyInfo and C_PartyInfo.DoCountdown then
+        C_PartyInfo.DoCountdown(sec)
+        return
+    end
+    local dbm = SlashCmdList and SlashCmdList["DEADLYBOSSMODS"]
+    if dbm then dbm("pull " .. sec) return end
+    ns.Print("гра не дає запустити відлік, а DBM не знайдено")
+end
+
 function RC.Refresh()
     if not frame or not frame:IsShown() then return end
     local list = members()
@@ -372,6 +429,13 @@ function RC.Refresh()
         local s = m.online and (scanUnit(m.unit) or fromReport(m.name)) or nil
         lastScan[#lastScan + 1] = { name = m.name, s = s, online = m.online }
         r.name:SetText(ns.ColorName(ns.Short(m.name), m.classFile))
+        local rs = readyState(m.unit)
+        if rs then
+            r.ready:SetTexture(READY_ICON[rs])
+            r.ready:Show()
+        else
+            r.ready:Hide()
+        end
         r.flask:Hide() r.noFlask:Hide() r.food:Hide() r.noFood:Hide() r.noElix:Hide()
         for _, e in ipairs(r.elix) do e:Hide() end
         for _, b in ipairs(RAID_BUFFS) do r.rb[b.key]:Hide() r.noRb[b.key]:Hide() end
@@ -440,7 +504,7 @@ local function announce()
 end
 
 local function build()
-    frame = UI.Window("SaintJavelinToolsRaidCheck", UIParent, 920, 540, { title = "Рейд-чек: фласки, еліксири, їжа, бафи" })
+    frame = UI.Window("SaintJavelinToolsRaidCheck", UIParent, 920, 570, { title = "Рейд-чек: фласки, еліксири, їжа, бафи" })
     frame:SetPoint("CENTER", 0, 40)
     frame:SetFrameStrata("HIGH")
     tinsert(UISpecialFrames, "SaintJavelinToolsRaidCheck")
@@ -478,7 +542,7 @@ local function build()
     col(COLS.bless, 25898, "Благословення паладина")
     local scroll = CreateFrame("ScrollFrame", nil, frame)
     scroll:SetPoint("TOPLEFT", 12, -62)
-    scroll:SetPoint("BOTTOMRIGHT", -12, 44)
+    scroll:SetPoint("BOTTOMRIGHT", -12, 78)
     local child = CreateFrame("Frame", nil, scroll)
     child:SetSize(896, 10)
     scroll:SetScrollChild(child)
@@ -509,6 +573,26 @@ local function build()
     end
     frame.summary = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     frame.summary:SetPoint("BOTTOMLEFT", 14, 16)
+    -- ready check and the pull timer
+    local rc = UI.Button(frame, "Ready Check", 120, 24, "primary")
+    rc:SetPoint("BOTTOMLEFT", 12, 44)
+    rc:SetScript("OnClick", startReadyCheck)
+    local pl = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pl:SetPoint("LEFT", rc, "RIGHT", 24, 0)
+    pl:SetText("Pull")
+    local prev = pl
+    for _, sec in ipairs({ 10, 15, 30, 60 }) do
+        local b = UI.Button(frame, tostring(sec), 44, 24)
+        b:SetPoint("LEFT", prev, "RIGHT", prev == pl and 10 or 6, 0)
+        b:SetScript("OnClick", function() pull(sec) end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(("Відлік до пулу: %d с"):format(sec), 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", GameTooltip_Hide)
+        prev = b
+    end
     local ann = UI.Button(frame, "Повідомити в рейд", 150, 24)
     ann:SetPoint("BOTTOMRIGHT", -12, 10)
     ann:SetScript("OnClick", announce)
