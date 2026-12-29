@@ -274,11 +274,17 @@ local function makeRow(parent, i)
     r:SetHeight(ROW_H)
     r:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
     r:SetPoint("RIGHT")
-    if i % 2 == 0 then
-        local bg = UI.Tex(r, "BACKGROUND", C.row or C.panel)
-        bg:SetAllPoints()
-        bg:SetAlpha(0.5)
-    end
+    -- stripes: one row darker, the next lighter, so a missing buff is easy to follow to its player
+    local bg = r:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    if i % 2 == 1 then bg:SetColorTexture(1, 1, 1, 0.07) else bg:SetColorTexture(0, 0, 0, 0.35) end
+    local hl = r:CreateTexture(nil, "BORDER")
+    hl:SetAllPoints()
+    hl:SetColorTexture(0.3, 0.6, 1, 0.15)
+    hl:Hide()
+    r:EnableMouse(true)
+    r:SetScript("OnEnter", function() hl:Show() end)
+    r:SetScript("OnLeave", function() hl:Hide() end)
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     r.name:SetPoint("LEFT", COLS.name, 0)
     r.name:SetWidth(COLS.flask - COLS.name - 8)
@@ -483,6 +489,24 @@ local function build()
     end)
     frame.child = child
     rows = {}
+    -- a table: a darker header strip and thin lines between the columns
+    local hbg = head:CreateTexture(nil, "BACKGROUND")
+    hbg:SetAllPoints()
+    hbg:SetColorTexture(0, 0, 0, 0.45)
+    local edges = { COLS.flask, COLS.elixirs, COLS.food, COLS.buffs }
+    for k = 2, #RAID_BUFFS do edges[#edges + 1] = COLS.buffs + (k - 1) * 52 end
+    edges[#edges + 1] = COLS.bless
+    -- over the rows, so the stripes don't hide the lines
+    local grid = CreateFrame("Frame", nil, frame)
+    grid:SetAllPoints()
+    grid:SetFrameLevel(scroll:GetFrameLevel() + 10)
+    for _, x in ipairs(edges) do
+        local line = grid:CreateTexture(nil, "OVERLAY")
+        line:SetColorTexture(1, 1, 1, 0.12)
+        line:SetWidth(1)
+        line:SetPoint("TOP", head, "TOPLEFT", x - 6, 0)
+        line:SetPoint("BOTTOM", scroll, "BOTTOMLEFT", x - 6, 0)
+    end
     frame.summary = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     frame.summary:SetPoint("BOTTOMLEFT", 14, 16)
     local ann = UI.Button(frame, "Повідомити в рейд", 150, 24)
