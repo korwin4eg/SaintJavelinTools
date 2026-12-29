@@ -21,7 +21,7 @@ local C = UI.C
 
 local ITEM_H = 44
 local ROLL_H = 20
-local ROLL_ROWS = 14
+local ROLL_ROWS = 42      -- a full raid of 40 and the two headers
 local ITEM_ROWS = 8
 local MIN_QUALITY = 4   -- Epic
 
@@ -398,9 +398,15 @@ function LR.Refresh()
     frame.rollHint:SetShown(it ~= nil and #it.rolls == 0)
     local isWinner = {}
     for _, r in ipairs(w) do isWinner[r] = true end
-    rollScroll = math.min(rollScroll, math.max(0, #entries - ROLL_ROWS))
+    -- the window grows to show every roll, as far as the screen allows; past that, the wheel scrolls
+    local screen = (UIParent:GetHeight() or 768) / math.max(0.1, frame:GetEffectiveScale() / UIParent:GetEffectiveScale())
+    local fit = math.max(1, math.floor((screen - 60 - 34 - 24 - 54) / ROLL_H))
+    local visible = math.min(ROLL_ROWS, fit, math.max(#entries, 1))
+    local inner = math.max(ITEM_ROWS * ITEM_H, 30 + visible * ROLL_H + 26)
+    frame:SetHeight(34 + inner + 24)
+    rollScroll = math.min(rollScroll, math.max(0, #entries - visible))
     for i, row in ipairs(frame.rollRows) do
-        local e = entries[i + rollScroll]
+        local e = i <= visible and entries[i + rollScroll] or nil
         if e and e.header then
             row.header:SetText(e.header)
             row.header:Show()
@@ -457,7 +463,7 @@ local function build()
     if pos then
         frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos.x, pos.y)
     else
-        frame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+        frame:SetPoint("TOP", UIParent, "TOP", 0, -120)   -- grows downwards with the rolls
     end
     frame:SetClampedToScreen(true)
     -- moved by its title bar; the place is kept
