@@ -53,8 +53,15 @@ D.KIND = index(D.KINDS)
 local ROLES_ID = "@roles"
 D.ROLES_ID = ROLES_ID
 
-local KEEP_PAST = 2 * 86400       -- events this long after their start are still shown and synced
-local FORGET_PAST = 7 * 86400     -- and forgotten after this
+-- history: events of this month and the one before are kept, shown (in the calendar) and synced;
+-- December's go in February, January's in March
+local function keepFrom(now)
+    local d = date("*t", now)
+    local y, m = d.year, d.month - 1
+    if m < 1 then y, m = y - 1, 12 end
+    return time({ year = y, month = m, day = 1, hour = 0, min = 0, sec = 0 })
+end
+D.KeepFrom = keepFrom
 local FORGET_DELETED = 14 * 86400
 local REMIND_BEFORE = 3600
 
@@ -78,7 +85,7 @@ end
 function D.List()
     local out, store = {}, D.Store()
     if not store then return out end
-    local cutoff = ns.Now() - KEEP_PAST
+    local cutoff = keepFrom(ns.Now())
     for _, ev in pairs(store) do
         if not ev.deleted and (ev.rev or 0) > 0 and ev.start and ev.start >= cutoff and ev.id ~= ROLES_ID then
             out[#out + 1] = ev
@@ -108,7 +115,7 @@ local function prune()
             if (ev.seen or 0) < now - 86400 then store[id] = nil end
         elseif ev.deleted then
             if ev.rev < now - FORGET_DELETED then store[id] = nil end
-        elseif (ev.start or 0) < now - FORGET_PAST then
+        elseif (ev.start or 0) < keepFrom(now) then
             store[id] = nil
         end
     end
@@ -893,7 +900,7 @@ local function syncList()
     local now = ns.Now()
     for id, ev in pairs(store) do
         if (ev.rev or 0) > 0 and (id == ROLES_ID or (ev.deleted and ev.rev >= now - FORGET_DELETED)
-            or (not ev.deleted and (ev.start or 0) >= now - KEEP_PAST)) then
+            or (not ev.deleted and (ev.start or 0) >= keepFrom(now))) then
             out[#out + 1] = ev
         end
     end

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Events: a history — the events of this month and the one before are kept and synced (December's are dropped in February, January's in March); past ones are found by their day in the calendar.
 - Loot rolls: the hint in the empty window wraps inside the item list instead of running past the window.
 - Raid check: after a ready check everyone who answered "ready" keeps the green tick; before, the game had already cleared the answers when the check ended, so all showed a red cross.
 
