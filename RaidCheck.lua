@@ -40,6 +40,26 @@ local KNOWN = {
     [11371] = "e", -- Gift of Arthas
     [24361] = "e", -- Major Troll's Blood Potion
 }
+-- WoW Forever has nine raid flasks: the five above and four new Natural ones (Natural Accuracy,
+-- Aggression, Precision, Swiftness), whose spell ids are not listed here. A flask is also known
+-- by its English buff name, and every flask or elixir seen is learned for good (also from other
+-- players' reports), so clients in other languages know it too.
+local FLASK_AURAS = { ["Distilled Wisdom"] = true, ["Supreme Power"] = true,
+    ["Chromatic Resistance"] = true, ["Petrification"] = true }
+local function flaskByName(name)
+    if type(name) ~= "string" then return false end
+    return name:find("^Flask") ~= nil or FLASK_AURAS[name] or name:match("^Natural %a+$") ~= nil
+end
+local function learned()
+    ns.db.consumableSpells = ns.db.consumableSpells or {}
+    return ns.db.consumableSpells
+end
+local function learn(id, kind)
+    if type(id) == "number" and id > 0 and (kind == "f" or kind == "e") and not KNOWN[id] then
+        learned()[id] = kind
+    end
+end
+
 -- a "Well Fed" buff: its name in this client's language comes from a spell that has it
 local WELL_FED_SPELL = 19705
 
@@ -77,8 +97,10 @@ local function spellIcon(id)
 end
 
 -- flask/elixir kinds from the guild's Alchemy recipes: their items' use spells
+local catalogRetry = 0
 local function buildCatalogKinds()
     catalogKinds = {}
+    local missing = false
     local R = ns.RecipesData
     local s = R and R.Store()
     if not s then return end
@@ -89,11 +111,13 @@ local function buildCatalogKinds()
             local kind = en:find("Flask", 1, true) and "f" or (en:find("Elixir", 1, true) and "e") or nil
             if kind then
                 local ok, _, id = pcall(getSpell, c.item)
-                if ok and id then catalogKinds[id] = kind end
+                if ok and id then catalogKinds[id] = kind else missing = true end
             end
         end
     end
     catalogBuilt = true
+    -- an item the game had not loaded yet: try again in a while
+    if missing then catalogRetry = GetTime() + 30 end
 end
 
 local function buildBuffNames()
@@ -111,8 +135,17 @@ local function kindOf(spellID, name)
     if not buffByName then buildBuffNames() end
     local rb = name and buffByName[name]
     if rb then return rb end
-    if not catalogBuilt then buildCatalogKinds() end
+    if not catalogBuilt or (catalogRetry > 0 and GetTime() > catalogRetry) then
+        catalogRetry = 0
+        buildCatalogKinds()
+    end
     if catalogKinds[spellID] then return catalogKinds[spellID] end
+    local l = learned()[spellID]
+    if l then return l end
+    if flaskByName(name) then
+        learn(spellID, "f")
+        return "f"
+    end
     wellFedName = wellFedName or spellName(WELL_FED_SPELL)
     if wellFedName and name == wellFedName then return "w" end
     return nil
@@ -153,6 +186,7 @@ local function fromReport(name)
             out.oil = { enchant = b[2], left = b[3] and math.max(0, b[3] - passed) or nil, name = b[4] }
         end
         local x = { spell = b[2], left = b[3] and math.max(0, b[3] - passed) or nil, icon = spellIcon(b[2]), name = spellName(b[2]) }
+        if b[1] == "f" or b[1] == "e" then learn(b[2], b[1]) end
         if b[1] == "o" then
             -- done above
         elseif b[1] == "e" then table.insert(out.e, x)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Raid check: all nine WoW Forever flasks show in the flask column, the four new Natural flasks (Accuracy, Aggression, Precision, Swiftness) too. A flask is also known by its English buff name, and every flask or elixir seen (by this client or in another player's report) is remembered, so clients in other languages know it as well. Flasks and elixirs from the guild's Alchemy recipes are looked up again when the game had not loaded an item yet.
 - Loot rolls: the window opens for raid members as soon as the leader or master looter opens the loot, also on later bosses. The item list goes first in the message queue and is sent again a few times (a message sent while the game held messages back, or one reaching someone still in a fight, was lost), and carries the item being rolled for. A closed window is not reopened by these repeats. "Ще раз" on the same item now starts fresh rolls for everyone.
 - Auto-invite: whoever writes the keyword ("+++" by default) to you in a whisper or in guild chat is invited to your party or raid, when you are not in a group or lead or assist it; a full party becomes a raid. Settings: on/off and the keyword.
 - The addon window closes in combat again: its secure buttons (scan a profession, ask to join) now sit on a layer of their own that follows the window, so the window itself is no longer protected. Those buttons are hidden while in combat.
