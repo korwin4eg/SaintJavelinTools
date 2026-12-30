@@ -170,6 +170,52 @@ local function build(p)
         end
         for i = n + 1, #p.rankBoxes do p.rankBoxes[i]:Hide() end
     end
+    -- auto-invite, below the ranks (a guild has at most 10)
+    local ai = CreateFrame("Frame", nil, p)
+    ai:SetPoint("TOPLEFT", 480, -6 - 64 - 10 * 24 - 16)
+    ai:SetSize(360, 110)
+    local ah = ai:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    ah:SetPoint("TOPLEFT", 0, 0)
+    ah:SetText("Автоінвайт")
+    local acb = ns.UI.Check(ai)
+    acb:SetSize(18, 18)
+    acb:SetPoint("TOPLEFT", 6, -30)
+    if acb.Text then acb.Text:SetText("") end
+    if acb.text then acb.text:SetText("") end
+    local al = acb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    al:SetPoint("LEFT", acb, "RIGHT", 4, 0)
+    al:SetText("Запрошувати в групу за словом:")
+    local aedit = ns.UI.Edit(ai, 80, 22)
+    aedit:SetPoint("LEFT", al, "RIGHT", 10, 0)
+    aedit:SetMaxLetters(24)
+    local function saveWord(self)
+        local w = self:GetText()
+        if w:match("^%s*$") then w = ns.AUTO_INVITE_WORD end
+        ns.db.autoInviteWord = w
+        self:SetText(w)
+        self:ClearFocus()
+    end
+    aedit:SetScript("OnEnterPressed", saveWord)
+    aedit:SetScript("OnEditFocusLost", function(self) ns.db.autoInviteWord = self:GetText() ~= "" and self:GetText() or ns.AUTO_INVITE_WORD end)
+    aedit:SetScript("OnEscapePressed", function(self) self:SetText(ns.AutoInviteWord()) self:ClearFocus() end)
+    acb:SetScript("OnClick", function(self)
+        ns.db.autoInvite = self:GetChecked() and true or false
+        if ns.db.autoInvite then aedit:Enable() else aedit:Disable() end
+    end)
+    local ahint = ai:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    ahint:SetPoint("TOPLEFT", 30, -54)
+    ahint:SetWidth(330)
+    ahint:SetJustifyH("LEFT")
+    ahint:SetWordWrap(true)
+    ahint:SetText("Хто напише це слово тобі в шепіт або в гільд-чат, отримає запрошення в паті чи рейд. "
+        .. "Працює, коли ти не в групі або лідер чи помічник; повна паті сама стає рейдом. За замовчуванням +++.")
+    function p.updateAutoInvite()
+        local on = ns.db.autoInvite ~= false
+        acb:SetChecked(on)
+        if on then aedit:Enable() else aedit:Disable() end
+        if not aedit:HasFocus() then aedit:SetText(ns.AutoInviteWord()) end
+    end
+
     ns.Listen("EVENTS_CHANGED", function() if p:IsVisible() then p.updateRanks() end end)
     ns.On("GUILD_RANKS_UPDATE", function() if p:IsVisible() then p.updateRanks() end end)
 
@@ -185,6 +231,7 @@ ns.RegisterPage(6, {
     onShow = function(p)
         if p.updateDonate then p.updateDonate() end
         if p.updateRanks then p.updateRanks() end
+        if p.updateAutoInvite then p.updateAutoInvite() end
         for _, cb in ipairs(p.checks) do
             local opt = cb.opt
             if opt.get then cb:SetChecked(opt.get()) else cb:SetChecked(ns.db[opt.key] ~= false) end

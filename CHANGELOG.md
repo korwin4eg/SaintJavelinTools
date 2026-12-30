@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Auto-invite: whoever writes the keyword ("+++" by default) to you in a whisper or in guild chat is invited to your party or raid, when you are not in a group or lead or assist it; a full party becomes a raid. Settings: on/off and the keyword.
 - The addon window closes in combat again: its secure buttons (scan a profession, ask to join) now sit on a layer of their own that follows the window, so the window itself is no longer protected. Those buttons are hidden while in combat.
 
 ## 0.6.17

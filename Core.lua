@@ -178,6 +178,35 @@ function ns.InviteToGroup(name)
     ns.Invite(name)
 end
 
+-- auto-invite: whoever writes the keyword ("+++" unless changed) to me in a whisper or in guild
+-- chat is invited, when I may invite (not in a group, or leading / assisting it)
+ns.AUTO_INVITE_WORD = "+++"
+function ns.AutoInviteWord()
+    local w = ns.db and ns.db.autoInviteWord
+    if type(w) ~= "string" or w:match("^%s*$") then return ns.AUTO_INVITE_WORD end
+    return w
+end
+
+local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+
+local function autoInvite(_, msg, sender)
+    if not (ns.db and ns.db.autoInvite ~= false) then return end
+    if not ns.Plain(msg) or not ns.Plain(sender) then return end
+    if trim(msg):lower() ~= trim(ns.AutoInviteWord()):lower() then return end
+    local name = ns.Canon and ns.Canon(sender) or sender
+    if ns.SameChar(name, ns.Me()) or ns.InMyGroup(name) then return end
+    if IsInGroup() then
+        local lead = UnitIsGroupLeader("player") or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))
+        if not lead then return end
+        if IsInRaid() and (GetNumGroupMembers() or 0) >= 40 then
+            ns.Print(ns.Short(name) .. " просить інвайт, але рейд повний")
+            return
+        end
+    end
+    ns.InviteToGroup(name)
+end
+ns.AutoInviteHandler = autoInvite   -- registered once ns.On exists, at the end of this file
+
 function ns.SendChat(text, chatType)
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
     if send then send(text, chatType or "GUILD") end
@@ -461,3 +490,6 @@ end
 for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE" }) do
     ns.On(ev, function() C_Timer.After(0.5, ns.CheckMembership) end)
 end
+
+ns.On("CHAT_MSG_WHISPER", ns.AutoInviteHandler)
+ns.On("CHAT_MSG_GUILD", ns.AutoInviteHandler)
