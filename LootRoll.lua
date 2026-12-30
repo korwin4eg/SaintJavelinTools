@@ -8,7 +8,8 @@ local _, ns = ...
 -- (master loot, loot window open) or announce the winner.
 --
 -- Between addons (from the leader or master looter only):
---   LL^source^list      the items: itemID:suffix:state, separated by ","  (state g given, x gone)
+--   LL^source^list^n    the items: itemID:suffix:state, separated by ","  (state g given, x gone),
+--                       n: the item being rolled for (0: none); sent again a few times
 --   LA^source^index     the roll for this item starts
 --   LG^source^index^name  given to (or won by) name
 --   LX^source^index     taken from the loot by someone
@@ -29,6 +30,7 @@ local frame
 local items = {}        -- { key, link, icon, slot, rolls = { {name, value} }, given, gone, pendingTo }
 local source            -- GUID of the corpse or chest this loot came from
 local active            -- the item now being rolled for
+local shownFor          -- the loot the window was opened for (resent lists don't reopen it)
 local selected          -- the item the right side shows
 local rollScroll, itemScroll = 0, 0
 
@@ -212,16 +214,29 @@ local function indexOf(it)
     for i, x in ipairs(items) do if x == it then return i end end
 end
 
-local function broadcast(text)
-    if source and ns.Comm then ns.Comm.Send(text) end
+-- loot messages go before anything else waiting in the queue
+local function broadcast(text, key)
+    if source and ns.Comm then ns.Comm.Send(text, key, true) end
 end
 
+-- the whole state: items, what became of them, and the item being rolled for
 local function sendList()
     local parts = {}
     for _, it in ipairs(items) do
         parts[#parts + 1] = it.key .. ":" .. (it.given and "g" or it.gone and "x" or "")
     end
-    broadcast(("LL^%s^%s"):format(source, table.concat(parts, ",")))
+    broadcast(("LL^%s^%s^%d"):format(source, table.concat(parts, ","), active and indexOf(active) or 0), "LL")
+end
+
+-- a message can be lost: sent while the game held messages back, or reaching someone still in
+-- a fight (hidden there). So the list goes out again a few times after the loot is opened.
+local function resendList()
+    local src = source
+    for _, delay in ipairs({ 3, 8, 15, 30, 60 }) do
+        C_Timer.After(delay, function()
+            if source == src and iRunLoot() then sendList() end
+        end)
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -456,6 +471,7 @@ local function startRoll(it)
     it.rolls = {}
     rollScroll = 0
     broadcast(("LA^%s^%d"):format(source, indexOf(it)))
+    sendList()
     say(("[SJT] Рол на %s — MS: /roll, OS: /roll 99"):format(it.link))
     LR.Refresh()
 end
@@ -693,6 +709,7 @@ ns.On("LOOT_OPENED", function()
     if not iRunLoot() then return end
     if readLoot() > 0 then
         sendList()
+        resendList()
         if not (ns.db and ns.db.lootRoll == false) then LR.Show() end
     end
     LR.Refresh()
@@ -750,19 +767,34 @@ if ns.Comm then
             end
         end
         for k = #items, i + 1, -1 do items[k] = nil end
-        if i > 0 and not (ns.db and ns.db.lootRoll == false) then LR.Show() end
+        -- the item being rolled for (LA may have been lost)
+        local a = items[tonumber(p[4] or "") or 0]
+        if a and a ~= active and not a.given and not a.gone then
+            active, selected = a, a
+            a.rolls = {}
+            a.startAt = GetTime()
+            rollScroll = 0
+            shownFor = nil
+        end
+        -- opens once for this loot (and again when a roll starts); a closed window stays closed
+        if i > 0 and shownFor ~= source and not (ns.db and ns.db.lootRoll == false) then
+            shownFor = source
+            LR.Show()
+        end
         LR.Refresh()
     end)
     ns.Comm.On("LA", function(sender, p)
         if not fromRunner(sender, p[2]) or p[2] ~= source then return end
         local it = items[tonumber(p[3] or "")]
         if not it then return end
-        -- already started by the leader's chat message: keep the rolls that came since
-        if active ~= it then
+        -- just started by the leader's chat message: keep the rolls that came since; otherwise a
+        -- new roll (also "Ще раз" on the same item)
+        if active ~= it or GetTime() - (it.startAt or 0) > 5 then
             active, selected = it, it
             it.rolls = {}
             rollScroll = 0
         end
+        it.startAt = GetTime()
         if not (ns.db and ns.db.lootRoll == false) then LR.Show() end
         LR.Refresh()
     end)
@@ -794,13 +826,15 @@ local function onGroupChat(_, msg, sender)
     if not id or not runs(sender) then return end
     for _, it in ipairs(items) do
         if not it.given and not it.gone and it.key:match("^(%d+):") == id then
-            if active ~= it then
+            -- a new roll, or "Ще раз" on the same item (unless LA has just started it)
+            if active ~= it or GetTime() - (it.startAt or 0) > 5 then
                 active, selected = it, it
                 it.rolls = {}
                 rollScroll = 0
                 if not (ns.db and ns.db.lootRoll == false) then LR.Show() end
                 LR.Refresh()
             end
+            it.startAt = GetTime()
             return
         end
     end

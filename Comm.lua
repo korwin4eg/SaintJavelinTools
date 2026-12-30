@@ -68,7 +68,8 @@ local function pump()
 end
 
 -- key: a message with the same key still waiting in the queue is replaced
-function Comm.Send(text, key)
+-- front: goes before everything waiting (time-critical, such as loot rolls)
+function Comm.Send(text, key, front)
     if type(text) ~= "string" or #text > 250 then return false end
     if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) or not ns.IsMember() or inBattleground() then return false end
     if key then
@@ -77,7 +78,11 @@ function Comm.Send(text, key)
         end
     end
     if #queue >= MAX_QUEUE then return false end
-    queue[#queue + 1] = { text = text, key = key }
+    if front then
+        table.insert(queue, 1, { text = text, key = key })
+    else
+        queue[#queue + 1] = { text = text, key = key }
+    end
     if not pumping then
         pumping = true
         C_Timer.After(0, pump)
