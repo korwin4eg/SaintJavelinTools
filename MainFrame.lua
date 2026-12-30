@@ -357,9 +357,9 @@ local function buildJoinPanel(f)
     p.text = text
 
     -- a secure macro button: the game lets only it send the /who; our part runs just before it.
-    -- Protected frames may not hang on text, so it sits at a fixed place in the box.
-    local btn = ns.UI.Button(box, "Хочу вступити до гільдії", 240, 30, nil, "SecureActionButtonTemplate")
-    btn:SetPoint("TOP", box, "TOP", 0, -252)
+    -- It lives on the secure layer and follows its slot here, so this window stays closable in combat.
+    local btn, slot = ns.UI.SecureButton(box, "Хочу вступити до гільдії", 240, 30)
+    slot:SetPoint("TOP", box, "TOP", 0, -252)
     btn:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
     btn:SetAttribute("type", "macro")
     btn:SetAttribute("macrotext", "/who " .. WHO_QUERY)
@@ -390,7 +390,7 @@ local function buildJoinPanel(f)
     p.button = btn
 
     local note = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    note:SetPoint("TOP", btn, "BOTTOM", 0, -10)
+    note:SetPoint("TOP", slot, "BOTTOM", 0, -10)
     note:SetWidth(440)
     note:SetJustifyH("CENTER")
     p.note = note

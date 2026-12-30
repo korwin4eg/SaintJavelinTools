@@ -124,6 +124,85 @@ function UI.Button(parent, text, w, h, kind, template)
     return b
 end
 
+-- ---------------------------------------------------------------------------
+-- secure buttons outside our windows
+-- A secure button inside a window makes the whole window protected, and the game then refuses to
+-- hide it in combat (the window would not close). So secure buttons live on a layer of their own
+-- over UIParent: each follows a plain placeholder in the window (place, size, scale, shown or
+-- not) whenever we are out of combat, and the layer itself is hidden in combat by the game.
+-- ---------------------------------------------------------------------------
+
+local secureLayer = CreateFrame("Frame", "SaintJavelinToolsSecureLayer", UIParent)
+secureLayer:SetAllPoints(UIParent)
+RegisterStateDriver(secureLayer, "visibility", "[combat] hide; show")
+UI.SecureLayer = secureLayer
+
+local placed = {}          -- { button, placeholder }
+local placeTicker
+
+function UI.SyncSecure()
+    if InCombatLockdown() then return end
+    local any = false
+    for _, p in ipairs(placed) do
+        local b, ph = p[1], p[2]
+        local left, bottom = ph:GetLeft(), ph:GetBottom()
+        if ph:IsVisible() and left and bottom then
+            any = true
+            local scale = ph:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            local w, h = ph:GetSize()
+            local lvl = ph:GetFrameLevel()
+            if p.left ~= left or p.bottom ~= bottom or p.scale ~= scale or p.w ~= w or p.h ~= h
+                or p.lvl ~= lvl or not b:IsShown() then
+                p.left, p.bottom, p.scale, p.w, p.h, p.lvl = left, bottom, scale, w, h, lvl
+                b:SetScale(scale)
+                b:SetSize(w, h)
+                b:ClearAllPoints()
+                -- in the button's own units, which equal the placeholder's once the scales match
+                b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
+                local top = ph:GetParent()
+                while top:GetParent() and top:GetParent() ~= UIParent do top = top:GetParent() end
+                b:SetFrameStrata(top:GetFrameStrata())
+                b:SetFrameLevel(ph:GetFrameLevel() + 5)
+                b:Show()
+            end
+        elseif b:IsShown() then
+            b:Hide()
+            p.left = nil
+        end
+    end
+    -- while one is shown, follow the window as it is dragged or scrolled
+    placeTicker:SetShown(any)
+end
+
+placeTicker = CreateFrame("Frame")
+placeTicker:Hide()
+local tick = 0
+placeTicker:SetScript("OnUpdate", function(_, dt)
+    tick = tick + dt
+    if tick < 0.05 then return end
+    tick = 0
+    UI.SyncSecure()
+end)
+
+-- a secure button made on the layer; place it with the returned placeholder, not the button
+function UI.SecureButton(placeholderParent, text, w, h, kind)
+    local b = UI.Button(secureLayer, text, w, h, kind, "SecureActionButtonTemplate")
+    b:Hide()
+    local ph = CreateFrame("Frame", nil, placeholderParent)
+    ph:SetSize(w or 100, h or 22)
+    ph.button = b
+    placed[#placed + 1] = { b, ph }
+    ph:HookScript("OnShow", UI.SyncSecure)
+    ph:HookScript("OnHide", UI.SyncSecure)
+    ph:HookScript("OnSizeChanged", UI.SyncSecure)
+    return b, ph
+end
+
+local regen = CreateFrame("Frame")
+regen:RegisterEvent("PLAYER_REGEN_ENABLED")
+regen:SetScript("OnEvent", UI.SyncSecure)
+
+
 -- a small square close button with an X
 function UI.CloseButton(parent, onClick)
     local b = UI.Button(parent, "X", 22, 22)

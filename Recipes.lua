@@ -329,7 +329,9 @@ function UI.RefreshScanStrip()
     for i, id in ipairs(ids) do
         local b = strip.buttons[i]
         if not b then
-            b = ns.UI.Button(strip, "", 60, 20, nil, "SecureActionButtonTemplate")
+            local ph
+            b, ph = ns.UI.SecureButton(strip, "", 60, 20)
+            b.slot = ph
             b:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
             b:SetAttribute("type", "spell")
             b:HookScript("PreClick", function(self) if self.prof then R.ExpectScan(self.prof) end end)
@@ -346,14 +348,15 @@ function UI.RefreshScanStrip()
         b:SetAttribute("spell", R.ProfSpell(id))
         b:SetText(R.PROF[id].name)
         local w = (b:GetFontString() and b:GetFontString():GetStringWidth() or 60) + 16
-        b:SetWidth(w)
-        b:ClearAllPoints()
-        b:SetPoint("LEFT", strip, "LEFT", x, 0)
+        b.slot:SetWidth(w)
+        b.slot:ClearAllPoints()
+        b.slot:SetPoint("LEFT", strip, "LEFT", x, 0)
         if b.SetSelected then b:SetSelected(R.newRecipes) end
-        b:Show()
+        b.slot:Show()
         x = x + w + 6
     end
-    for i = #ids + 1, #strip.buttons do strip.buttons[i]:Hide() end
+    for i = #ids + 1, #strip.buttons do strip.buttons[i].slot:Hide() end
+    ns.UI.SyncSecure()
     strip:SetShown(#ids > 0)
 end
 ns.On("PLAYER_REGEN_ENABLED", function()

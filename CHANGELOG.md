@@ -1,5 +1,9 @@
 # Saint Javelin Tools
 
+## Unreleased
+
+- The addon window closes in combat again: its secure buttons (scan a profession, ask to join) now sit on a layer of their own that follows the window, so the window itself is no longer protected. Those buttons are hidden while in combat.
+
 ## 0.6.17
 
 - Events calendar: the gold frame around today is whole again (its sides could vanish at some UI scales).
