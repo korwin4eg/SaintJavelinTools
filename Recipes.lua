@@ -212,13 +212,16 @@ local function buildLeft(p)
     if ns.db.recipeTab == "potion" or ns.db.recipeTab == "flask" then ns.db.recipeTab = "171" end
     if ns.db.recipeTab and CAT_BY_KEY[ns.db.recipeTab] then sel.cat = ns.db.recipeTab end
     page.cats = {}
-    local perRow = 4
-    local tw = math.floor((LEFT_W - 6 - (perRow - 1) * 4) / perRow)
+    -- the tabs fill the width from the left edge to the right edge of the fold button and the
+    -- list's scroll bar (LEFT_W - 2); columns share the odd pixels, so both edges line up
+    local perRow, gap, span = 4, 4, LEFT_W - 2
     for i, c in ipairs(CATS) do
         local t = ns.UI.Button(left)
-        t:SetSize(tw, 24)
         local col, line = (i - 1) % perRow, math.floor((i - 1) / perRow)
-        t:SetPoint("TOPLEFT", col * (tw + 4), -2 - line * 28)
+        local x0 = math.floor(col * (span + gap) / perRow)
+        local x1 = math.floor((col + 1) * (span + gap) / perRow) - gap
+        t:SetSize(x1 - x0, 24)
+        t:SetPoint("TOPLEFT", x0, -2 - line * 28)
         t:SetText(c.label)
         -- long profession names: the whole width for the label
         local fs = t:GetFontString()
