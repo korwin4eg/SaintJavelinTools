@@ -138,6 +138,8 @@ RegisterStateDriver(secureLayer, "visibility", "[combat] hide; show")
 UI.SecureLayer = secureLayer
 
 local placed = {}          -- { button, placeholder }
+local NEXT_STRATA = { BACKGROUND = "LOW", LOW = "MEDIUM", MEDIUM = "HIGH", HIGH = "DIALOG",
+    DIALOG = "FULLSCREEN", FULLSCREEN = "FULLSCREEN_DIALOG", FULLSCREEN_DIALOG = "TOOLTIP" }
 local placeTicker
 
 function UI.SyncSecure()
@@ -148,12 +150,9 @@ function UI.SyncSecure()
         if ph:IsVisible() and left and bottom then
             local scale = ph:GetEffectiveScale() / UIParent:GetEffectiveScale()
             local w, h = ph:GetSize()
-            local top = ph:GetParent()
-            while top:GetParent() and top:GetParent() ~= UIParent do top = top:GetParent() end
-            -- above everything in the window: panels inside it sit above the placeholder's own level
-            -- and would cover the button (it showed dim, under the window's background)
-            local strata = ph:GetFrameStrata()
-            local lvl = math.min(9000, math.max(ph:GetFrameLevel(), top:GetFrameLevel()) + 200)
+            -- one strata above the window: a level alone did not lift it over the window's panels
+            local strata = NEXT_STRATA[ph:GetFrameStrata()] or "DIALOG"
+            local lvl = 50
             if p.left ~= left or p.bottom ~= bottom or p.scale ~= scale or p.w ~= w or p.h ~= h
                 or p.lvl ~= lvl or p.strata ~= strata or not b:IsShown() then
                 p.strata = strata
@@ -163,6 +162,7 @@ function UI.SyncSecure()
                 b:ClearAllPoints()
                 -- in the button's own units, which equal the placeholder's once the scales match
                 b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
+                secureLayer:SetFrameStrata(strata)
                 b:SetFrameStrata(strata)
                 b:SetFrameLevel(lvl)
                 b:Show()
