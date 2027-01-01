@@ -148,19 +148,23 @@ function UI.SyncSecure()
         if ph:IsVisible() and left and bottom then
             local scale = ph:GetEffectiveScale() / UIParent:GetEffectiveScale()
             local w, h = ph:GetSize()
-            local lvl = ph:GetFrameLevel()
+            local top = ph:GetParent()
+            while top:GetParent() and top:GetParent() ~= UIParent do top = top:GetParent() end
+            -- above everything in the window: panels inside it sit above the placeholder's own level
+            -- and would cover the button (it showed dim, under the window's background)
+            local strata = ph:GetFrameStrata()
+            local lvl = math.min(9000, math.max(ph:GetFrameLevel(), top:GetFrameLevel()) + 200)
             if p.left ~= left or p.bottom ~= bottom or p.scale ~= scale or p.w ~= w or p.h ~= h
-                or p.lvl ~= lvl or not b:IsShown() then
+                or p.lvl ~= lvl or p.strata ~= strata or not b:IsShown() then
+                p.strata = strata
                 p.left, p.bottom, p.scale, p.w, p.h, p.lvl = left, bottom, scale, w, h, lvl
                 b:SetScale(scale)
                 b:SetSize(w, h)
                 b:ClearAllPoints()
                 -- in the button's own units, which equal the placeholder's once the scales match
                 b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
-                local top = ph:GetParent()
-                while top:GetParent() and top:GetParent() ~= UIParent do top = top:GetParent() end
-                b:SetFrameStrata(top:GetFrameStrata())
-                b:SetFrameLevel(ph:GetFrameLevel() + 5)
+                b:SetFrameStrata(strata)
+                b:SetFrameLevel(lvl)
                 b:Show()
             end
         elseif b:IsShown() then
