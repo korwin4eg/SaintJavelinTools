@@ -1,5 +1,9 @@
 # Saint Javelin Tools
 
+## Unreleased
+
+- Recipes: the profession scan buttons show again. They follow their place in the window all the time now; before, a button placed while the window was still being built never got a place.
+
 ## 0.6.18
 
 - Raid check: all nine WoW Forever flasks show in the flask column, the four new Natural flasks (Accuracy, Aggression, Precision, Swiftness) too. A flask is also known by its English buff name, and every flask or elixir seen (by this client or in another player's report) is remembered, so clients in other languages know it as well. Flasks and elixirs from the guild's Alchemy recipes are looked up again when the game had not loaded an item yet.

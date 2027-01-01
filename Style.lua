@@ -142,12 +142,10 @@ local placeTicker
 
 function UI.SyncSecure()
     if InCombatLockdown() then return end
-    local any = false
     for _, p in ipairs(placed) do
         local b, ph = p[1], p[2]
         local left, bottom = ph:GetLeft(), ph:GetBottom()
         if ph:IsVisible() and left and bottom then
-            any = true
             local scale = ph:GetEffectiveScale() / UIParent:GetEffectiveScale()
             local w, h = ph:GetSize()
             local lvl = ph:GetFrameLevel()
@@ -170,16 +168,16 @@ function UI.SyncSecure()
             p.left = nil
         end
     end
-    -- while one is shown, follow the window as it is dragged or scrolled
-    placeTicker:SetShown(any)
 end
 
+-- always on: a placeholder that had no place yet when it was shown (the window had just been
+-- built) never says so again, and the window can be dragged or scrolled at any time. Ten
+-- buttons at most, ten times a second: nothing to notice.
 placeTicker = CreateFrame("Frame")
-placeTicker:Hide()
 local tick = 0
 placeTicker:SetScript("OnUpdate", function(_, dt)
     tick = tick + dt
-    if tick < 0.05 then return end
+    if tick < 0.1 then return end
     tick = 0
     UI.SyncSecure()
 end)
