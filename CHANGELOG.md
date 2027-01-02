@@ -1,6 +1,6 @@
 # Saint Javelin Tools
 
-## Unreleased
+## 0.6.19
 
 - Recipes: the profession tabs fill the whole width, lined up with the fold button and the list's scroll bar.
 - Recipes: the profession scan buttons show again. They follow their place in the window all the time now (before, a button placed while the window was still being built never got a place), and they sit above everything in the window (they were drawn dim, under its background).
